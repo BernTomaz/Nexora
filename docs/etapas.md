@@ -11,4 +11,4 @@
 | G. Qualidade e segurança | Conjunto de avaliação, isolamento, testes de falhas e conteúdo hostil | Resultados de relevância e fidelidade ficam registrados |
 | H. Entrega | Testes, GitHub Actions, guia local, demonstração e avaliação de deploy | Outra pessoa consegue reproduzir a demonstração pelo README |
 
-O próximo marco de implementação é a fundação. Cada etapa deve registrar suas decisões e evidências de conclusão.
+A fundação está em andamento. O marco será concluído após validar a compilação, a primeira migração e o fluxo Angular → API → SQL Server. Cada etapa deve registrar suas decisões e evidências de conclusão.
