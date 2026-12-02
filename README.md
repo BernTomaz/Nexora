@@ -2,7 +2,7 @@
 
 Plataforma web para organizar documentos e consultar seu conteúdo com IA local. O Nexora recupera trechos da biblioteca selecionada e usa essas evidências para responder com referências verificáveis.
 
-**Status:** fundação do MVP em andamento.
+**Status:** fundação validada localmente e chat de desenvolvimento testado com Ollama real. O próximo marco é login e bibliotecas por usuário.
 
 ## O que o MVP deve entregar
 
@@ -13,9 +13,17 @@ Plataforma web para organizar documentos e consultar seu conteúdo com IA local.
 
 ## Executar a fundação localmente
 
-Pré-requisitos: SDK .NET 10, Node.js 22.12+ da série 22, npm, Docker com Compose e PowerShell 7 para os comandos abaixo.
+Pré-requisitos incluem SDK .NET 10, Node.js 22.12+ da série 22, npm e PowerShell 7. Use uma instância SQL Server existente ou o Docker Compose.
 
-No PowerShell, a partir da raiz do repositório, escolha uma senha local forte e use o mesmo valor para o SQL Server e para a API. O exemplo `.env.example` lista as variáveis usadas pelo Compose. Os comandos abaixo configuram a senha apenas na sessão atual.
+### Escolher o SQL Server
+
+**Instância local no Windows.** Na raiz do repositório, configure o nome da instância que você usa no SSMS. A conta Windows precisa ter permissão para criar o banco ou aplicar a migração em um banco existente.
+
+```powershell
+$env:ConnectionStrings__Nexora = 'Server=SEU_SERVIDOR;Database=Nexora;Integrated Security=True;TrustServerCertificate=True'
+```
+
+**Docker Compose.** Na raiz do repositório, escolha uma senha na primeira execução. Se o volume já foi inicializado, use a senha existente do `sa`. O arquivo `.env.example` lista as variáveis do Compose. Os comandos abaixo configuram a senha apenas na sessão atual.
 
 ```powershell
 $env:MSSQL_SA_PASSWORD = Read-Host "Senha local do SQL Server" -MaskInput
@@ -30,11 +38,28 @@ $connection['User ID'] = 'sa'
 $connection['Password'] = $env:MSSQL_SA_PASSWORD
 $connection['TrustServerCertificate'] = 'True'
 $env:ConnectionStrings__Nexora = $connection.ConnectionString
+```
 
+### Aplicar a migração e iniciar a API
+
+Na aba em que você configurou a conexão, execute os comandos na ordem. Aguarde a migração concluir antes de iniciar a API.
+
+```powershell
 dotnet tool restore
 dotnet ef database update --project src/Nexora.Infrastructure --startup-project src/Nexora.Api
-dotnet run --project src/Nexora.Api --urls http://localhost:5080
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet run --project src/Nexora.Api --no-launch-profile --urls http://localhost:5080
 ```
+
+Para iniciar pelo ▶ do Visual Studio, depois de configurar `ConnectionStrings__Nexora` no PowerShell conforme a opção de banco escolhida, salve a conexão nos User Secrets do projeto:
+
+```powershell
+dotnet user-secrets set 'ConnectionStrings:Nexora' "$env:ConnectionStrings__Nexora" --project src/Nexora.Api
+```
+
+O perfil `Nexora.Api` carrega essa configuração em `Development` e usa HTTP na porta `57830` e HTTPS na `57829`. A conexão fica no perfil do usuário do Windows. Com a abertura do navegador habilitada, `"launchUrl": "health/ready"` abre a verificação do banco.
+
+### Iniciar o Angular
 
 Em outro terminal, na raiz do repositório:
 
@@ -44,12 +69,29 @@ npm install
 npm start
 ```
 
+O proxy em `src/nexora-web/proxy.conf.json` aponta para a API na porta `5080`. Se iniciar a API pelo ▶, ajuste o destino local para `http://localhost:57830` e reinicie o Angular.
+
 - [Interface Angular](http://localhost:4200) mostra o status retornado pela API.
 - [Liveness](http://localhost:5080/health/live) verifica se a API está respondendo.
 - [Readiness](http://localhost:5080/health/ready) verifica se a API consegue se conectar ao banco Nexora.
-- A primeira migração cria o schema `nexora`. As tabelas de domínio serão adicionadas nas etapas funcionais.
+- A primeira migração cria o schema `nexora`. Confira `20261130000000_InitialSchema` em `dbo.__EFMigrationsHistory`. As tabelas de domínio serão adicionadas nas etapas funcionais.
 
 Para parar o banco mantendo o volume, execute `docker compose down`.
+
+## Testar o chat local
+
+Com o Ollama em execução e a API iniciada com o perfil de desenvolvimento, baixe o modelo inicial e envie uma pergunta:
+
+```powershell
+ollama pull qwen2.5:1.5b
+Invoke-RestMethod http://localhost:5080/api/dev/chat -Method Post -ContentType 'application/json' -Body '{"prompt":"Responda em uma frase: o que é RAG?"}'
+```
+
+Se iniciou pelo ▶, use a porta HTTP `57830` no comando de teste. Configure outro endereço, modelo ou timeout com `Ollama__BaseUrl`, `Ollama__Model` e `Ollama__TimeoutSeconds`. Os padrões são `http://localhost:11434`, `qwen2.5:1.5b` e 60 segundos. A rota aceita até 2.000 caracteres e limita a geração a 256 tokens. O chat de desenvolvimento ainda não consulta documentos.
+
+Se o primeiro pedido retornar `504`, teste o modelo com `ollama run qwen2.5:1.5b "Responda com uma saudação."` e repita o POST com o modelo carregado.
+
+Execute `dotnet test Nexora.slnx` para verificar o fluxo de chat com respostas simuladas do Ollama, incluindo timeout e indisponibilidade.
 
 ## Documentação
 
@@ -64,4 +106,4 @@ Para parar o banco mantendo o volume, execute `docker compose down`.
 | [Sobre](docs/sobre.md) | Descrição e tópicos do repositório |
 | [Guia do projeto](docs/wiki/Home.md) | Índice preparado para a Wiki do GitHub |
 
-Stack proposta: .NET 10, ASP.NET Core, Angular 21, SQL Server, EF Core, Microsoft.Extensions.AI, Ollama e Docker Compose.
+Stack em uso: .NET 10, ASP.NET Core, Angular 21, SQL Server, EF Core, Ollama e Docker Compose.

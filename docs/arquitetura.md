@@ -4,12 +4,12 @@ O MVP adota um monólito modular com frontend Angular e API ASP.NET Core. A apli
 
 ```mermaid
 flowchart TB
-    Web["Angular 20+"] --> API["ASP.NET Core"]
+    Web["Angular 21"] --> API["ASP.NET Core"]
     API --> App["Aplicação e domínio"]
     App --> Infra["Infraestrutura"]
     Infra --> SQL["SQL Server e EF Core"]
     Infra --> Vector["Índice vetorial"]
-    Infra --> IA["Microsoft.Extensions.AI e Ollama"]
+    Infra --> IA["Ollama"]
 ```
 
 | Componente | Responsabilidade |
@@ -20,7 +20,7 @@ flowchart TB
 | Nexora.Infrastructure | EF Core, extração de texto, índice vetorial e adaptadores de IA |
 | nexora-web | Bibliotecas, documentos, chat, fontes, histórico e feedback |
 
-O Docker Compose será usado para execução local. A definição de armazenamento dos arquivos originais, execução em segundo plano e política de reprocessamento faz parte das decisões de implementação.
+Em desenvolvimento, o SQL Server pode rodar via Docker Compose ou em uma instância local do Windows. O adaptador de chat implementa `ILocalChat` e chama o Ollama via HTTP. A definição de armazenamento dos arquivos originais, execução em segundo plano e política de reprocessamento faz parte das decisões de implementação.
 
 ## Modelo de domínio inicial
 

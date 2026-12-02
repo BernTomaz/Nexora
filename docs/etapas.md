@@ -11,4 +11,8 @@
 | G. Qualidade e segurança | Conjunto de avaliação, isolamento, testes de falhas e conteúdo hostil | Resultados de relevância e fidelidade ficam registrados |
 | H. Entrega | Testes, GitHub Actions, guia local, demonstração e avaliação de deploy | Outra pessoa consegue reproduzir a demonstração pelo README |
 
-A fundação está em andamento. O marco será concluído após validar a compilação, a primeira migração e o fluxo Angular → API → SQL Server. Cada etapa deve registrar suas decisões e evidências de conclusão.
+**A. Fundação validada localmente.** O fluxo Angular → API → SQL Server foi verificado com o banco no Docker. A migração `20261130000000_InitialSchema` também foi confirmada na instância local do Windows pelo histórico do EF Core. A inicialização pelo Visual Studio foi validada nessa instância. O resultado do CI da `main` para estas alterações ainda precisa ser confirmado.
+
+**B. Integração com IA local validada.** O endpoint `POST /api/dev/chat` retornou uma resposta do `qwen2.5:1.5b` via Ollama. Os 10 testes com o provedor simulado passaram. O primeiro carregamento do modelo levou cerca de 93 segundos no teste local e houve uma chamada com timeout após 120 segundos. Uma chamada posterior respondeu, mas apresentou um erro factual. Seguem abertas a avaliação de latência, memória e fidelidade e a escolha do modelo de embeddings.
+
+**C. Próximo marco.** Implementar autenticação e criação e listagem de bibliotecas por usuário. Verificar a separação de acesso com duas contas antes de implementar upload e extração de TXT.

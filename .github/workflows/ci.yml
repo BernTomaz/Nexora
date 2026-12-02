@@ -17,6 +17,7 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build Nexora.slnx --configuration Release
+      - run: dotnet test Nexora.slnx --configuration Release --no-build
       - uses: actions/setup-node@v4
         with:
           node-version: 22

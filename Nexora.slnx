@@ -5,4 +5,7 @@
     <Project Path="src/Nexora.Domain/Nexora.Domain.csproj" />
     <Project Path="src/Nexora.Infrastructure/Nexora.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Nexora.IntegrationTests/Nexora.IntegrationTests.csproj" />
+  </Folder>
 </Solution>

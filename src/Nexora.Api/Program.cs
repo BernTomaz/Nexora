@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Nexora.Api;
+using Nexora.Application.Ai;
+using Nexora.Infrastructure.Ai;
 using Nexora.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,10 +15,43 @@ builder.Services.AddDbContext<NexoraDbContext>(options => options.UseSqlServer(c
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("sqlserver");
 
+if (builder.Environment.IsDevelopment())
+{
+    var ollama = builder.Configuration.GetSection("Ollama");
+    var address = new Uri(ollama["BaseUrl"] ?? "http://localhost:11434");
+    if (address.Scheme is not ("http" or "https"))
+    {
+        throw new InvalidOperationException("Ollama:BaseUrl must be an HTTP or HTTPS URL.");
+    }
+
+    var model = ollama["Model"] ?? "qwen2.5:1.5b";
+    var timeoutSeconds = ollama.GetValue("TimeoutSeconds", 60);
+    if (string.IsNullOrWhiteSpace(model) || timeoutSeconds is < 1 or > 600)
+    {
+        throw new InvalidOperationException("Configure Ollama:Model and a timeout between 1 and 600 seconds.");
+    }
+
+    builder.Services.AddHttpClient("Ollama", client =>
+    {
+        client.BaseAddress = address;
+        client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+    });
+    builder.Services.AddTransient<ILocalChat>(services =>
+        new OllamaChat(services.GetRequiredService<IHttpClientFactory>().CreateClient("Ollama"), model));
+}
+
 var app = builder.Build();
 
 app.UseExceptionHandler();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
 
+if (app.Environment.IsDevelopment())
+{
+    app.MapPost("/api/dev/chat", OllamaChatEndpoint.ReplyAsync)
+        .WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
+}
+
 app.Run();
+
+public partial class Program { }

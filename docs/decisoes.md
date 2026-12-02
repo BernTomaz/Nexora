@@ -3,7 +3,7 @@
 ## Direção proposta
 
 - Monólito modular para reduzir a operação inicial, com domínio separado da infraestrutura.
-- Modelos locais com Ollama e abstrações de chat e embeddings em Microsoft.Extensions.AI.
+- O chat de desenvolvimento usa a API HTTP do Ollama por meio do contrato `ILocalChat`. A adoção de Microsoft.Extensions.AI pode ser avaliada quando houver requisitos de embeddings ou outros provedores.
 - Um agente consultor com fluxo rastreável. Avaliar orquestração simples antes de adotar um framework de agentes.
 
 ## Em aberto

@@ -2,7 +2,8 @@
   "profiles": {
     "Nexora.Api": {
       "commandName": "Project",
-      "launchBrowser": true,
+      "launchBrowser": false,
+      "launchUrl": "health/ready",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
