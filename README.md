@@ -2,7 +2,7 @@
 
 Plataforma web para organizar documentos e consultar seu conteúdo com IA local. O Nexora recupera trechos da biblioteca selecionada e usa essas evidências para responder com referências verificáveis.
 
-**Status:** fundação validada localmente e chat de desenvolvimento testado com Ollama real. O próximo marco é login e bibliotecas por usuário.
+**Status:** fundação validada localmente, chat de desenvolvimento testado com Ollama real e fluxo de login, bibliotecas e upload de TXT implementado.
 
 ## O que o MVP deve entregar
 
@@ -57,7 +57,7 @@ Para iniciar pelo ▶ do Visual Studio, depois de configurar `ConnectionStrings_
 dotnet user-secrets set 'ConnectionStrings:Nexora' "$env:ConnectionStrings__Nexora" --project src/Nexora.Api
 ```
 
-O perfil `Nexora.Api` carrega essa configuração em `Development` e usa HTTP na porta `57830` e HTTPS na `57829`. A conexão fica no perfil do usuário do Windows. Com a abertura do navegador habilitada, `"launchUrl": "health/ready"` abre a verificação do banco.
+O perfil `Nexora.Api` carrega essa configuração em `Development` e usa HTTP na porta `5080` e HTTPS na `57829`. A conexão fica no perfil do usuário do Windows. Com a abertura do navegador habilitada, `"launchUrl": "health/ready"` abre a verificação do banco.
 
 ### Iniciar o Angular
 
@@ -69,14 +69,26 @@ npm install
 npm start
 ```
 
-O proxy em `src/nexora-web/proxy.conf.json` aponta para a API na porta `5080`. Se iniciar a API pelo ▶, ajuste o destino local para `http://localhost:57830` e reinicie o Angular.
+O proxy em `src/nexora-web/proxy.conf.json` aponta as rotas `/health/**` e `/api/**` para a API na porta `5080`. O perfil do Visual Studio usa a mesma porta.
 
 - [Interface Angular](http://localhost:4200) mostra o status retornado pela API.
 - [Liveness](http://localhost:5080/health/live) verifica se a API está respondendo.
 - [Readiness](http://localhost:5080/health/ready) verifica se a API consegue se conectar ao banco Nexora.
-- A primeira migração cria o schema `nexora`. Confira `20261130000000_InitialSchema` em `dbo.__EFMigrationsHistory`. As tabelas de domínio serão adicionadas nas etapas funcionais.
+- A primeira migração cria o schema `nexora`. A migração `AccountsAndLibraries` cria `nexora.Users` e `nexora.Libraries`. Confira as migrações aplicadas em `dbo.__EFMigrationsHistory`.
 
 Para parar o banco mantendo o volume, execute `docker compose down`.
+
+## Testar login e bibliotecas
+
+Depois de aplicar as migrações, abra o Angular e use **Criar uma conta**. A API habilita esse cadastro em `Development`. Use uma senha de 12 a 128 caracteres, entre e crie uma biblioteca. Saia, entre com outra conta e confira que a nova sessão tem a própria lista de bibliotecas. A API responde `404` ao consultar por ID uma biblioteca que pertence a outra conta.
+
+O login usa cookie de sessão HTTP-only. O Angular obtém o token antifalsificação em `GET /api/auth/session` e envia o cabeçalho `X-CSRF-TOKEN` nas operações que alteram estado. O provisionamento de contas para produção fica para uma etapa posterior.
+
+## Enviar um TXT
+
+Aplique as migrações para criar `nexora.Documents`. Entre na aplicação, selecione uma biblioteca e envie um arquivo `.txt` em UTF-8 de até 1 MiB. A interface exibe **Processando…** durante o envio e **Processado** depois que o texto extraído é salvo no SQL Server. Arquivos inválidos são rejeitados com uma mensagem.
+
+O processamento de TXT ocorre na própria requisição. A indexação para busca e o suporte a PDF serão introduzidos em etapas seguintes.
 
 ## Testar o chat local
 
@@ -87,7 +99,7 @@ ollama pull qwen2.5:1.5b
 Invoke-RestMethod http://localhost:5080/api/dev/chat -Method Post -ContentType 'application/json' -Body '{"prompt":"Responda em uma frase: o que é RAG?"}'
 ```
 
-Se iniciou pelo ▶, use a porta HTTP `57830` no comando de teste. Configure outro endereço, modelo ou timeout com `Ollama__BaseUrl`, `Ollama__Model` e `Ollama__TimeoutSeconds`. Os padrões são `http://localhost:11434`, `qwen2.5:1.5b` e 60 segundos. A rota aceita até 2.000 caracteres e limita a geração a 256 tokens. O chat de desenvolvimento ainda não consulta documentos.
+Configure outro endereço, modelo ou timeout com `Ollama__BaseUrl`, `Ollama__Model` e `Ollama__TimeoutSeconds`. Os padrões são `http://localhost:11434`, `qwen2.5:1.5b` e 60 segundos. A rota aceita até 2.000 caracteres e limita a geração a 256 tokens. O chat de desenvolvimento ainda não consulta documentos.
 
 Se o primeiro pedido retornar `504`, teste o modelo com `ollama run qwen2.5:1.5b "Responda com uma saudação."` e repita o POST com o modelo carregado.
 

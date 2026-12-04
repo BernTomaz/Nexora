@@ -25,3 +25,57 @@ button {
   background: #b5cbff;
   color: #121620;
 }
+
+section {
+  margin-top: 2rem;
+  padding: 1.5rem;
+  border: 1px solid #3b465a;
+  border-radius: 0.75rem;
+  background: #1a2130;
+}
+
+section header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+section h2 {
+  margin-top: 0;
+}
+
+form {
+  display: grid;
+  gap: 0.65rem;
+}
+
+input {
+  font: inherit;
+  padding: 0.65rem;
+  border: 1px solid #7b89a1;
+  border-radius: 0.5rem;
+}
+
+form button {
+  justify-self: start;
+  margin-top: 0.5rem;
+}
+
+.secondary {
+  margin-top: 1rem;
+  background: transparent;
+  color: #edf1f8;
+}
+
+.library-link {
+  margin-bottom: 0.35rem;
+  background: transparent;
+  color: #edf1f8;
+}
+
+.library-link[aria-pressed="true"] {
+  background: #b5cbff;
+  color: #121620;
+}

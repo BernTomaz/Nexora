@@ -1,6 +1,23 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 
+interface Session {
+  email: string | null;
+  csrfToken: string;
+  canRegister: boolean;
+}
+
+interface Library {
+  id: string;
+  name: string;
+}
+
+interface LibraryDocument {
+  id: string;
+  fileName: string;
+  status: 'processed';
+}
+
 @Component({
   selector: 'nexora-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -9,15 +26,227 @@ import { bootstrapApplication } from '@angular/platform-browser';
       <h1>Nexora</h1>
       <p aria-live="polite">{{ status() }}</p>
       <button type="button" [disabled]="checking()" (click)="checkReadiness()">Verificar conexão</button>
+
+      @if (session(); as activeSession) {
+        @if (activeSession.email) {
+          <section aria-labelledby="libraries-title">
+            <header>
+              <div>
+                <h2 id="libraries-title">Minhas bibliotecas</h2>
+                <p>{{ activeSession.email }}</p>
+              </div>
+              <button type="button" [disabled]="busy()" (click)="logout()">Sair</button>
+            </header>
+            <form (submit)="createLibrary($event, libraryName.value)">
+              <label for="library-name">Nome da biblioteca</label>
+              <input #libraryName id="library-name" name="name" maxlength="120" required>
+              <button [disabled]="busy()">Criar biblioteca</button>
+            </form>
+            <ul>
+              @for (library of libraries(); track library.id) {
+                <li>
+                  <button type="button" class="library-link" [disabled]="busy()"
+                    [attr.aria-pressed]="selectedLibrary()?.id === library.id" (click)="openLibrary(library)">
+                    {{ library.name }}
+                  </button>
+                </li>
+              } @empty {
+                <li>Nenhuma biblioteca criada.</li>
+              }
+            </ul>
+          </section>
+          @if (selectedLibrary(); as library) {
+            <section aria-labelledby="documents-title">
+              <h2 id="documents-title">Documentos de {{ library.name }}</h2>
+              <form (submit)="uploadDocument($event, fileInput)">
+                <label for="document-file">Arquivo TXT em UTF-8, até 1 MiB</label>
+                <input #fileInput id="document-file" type="file" accept=".txt,text/plain" required>
+                <button [disabled]="busy()">Enviar arquivo</button>
+              </form>
+              <ul aria-live="polite">
+                @if (pendingFile(); as fileName) {
+                  <li>{{ fileName }} — Processando…</li>
+                }
+                @for (document of documents(); track document.id) {
+                  <li>{{ document.fileName }} — Processado</li>
+                } @empty {
+                  @if (!pendingFile()) { <li>Nenhum documento enviado.</li> }
+                }
+              </ul>
+            </section>
+          }
+        } @else {
+          <section aria-labelledby="login-title">
+            <h2 id="login-title">{{ registering() ? 'Criar conta' : 'Entrar' }}</h2>
+            <form (submit)="authenticate($event, email.value, password.value)">
+              <label for="email">E-mail</label>
+              <input #email id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
+              <label for="password">Senha</label>
+              <input #password id="password" name="password" type="password"
+                [attr.autocomplete]="registering() ? 'new-password' : 'current-password'"
+                [attr.minlength]="registering() ? 12 : null" maxlength="128" required>
+              <button [disabled]="busy()">{{ registering() ? 'Criar conta' : 'Entrar' }}</button>
+            </form>
+            @if (activeSession.canRegister) {
+              <button class="secondary" type="button" [disabled]="busy()" (click)="toggleRegistration()">
+                {{ registering() ? 'Voltar para entrar' : 'Criar uma conta' }}
+              </button>
+            }
+          </section>
+        }
+      } @else {
+        <button type="button" [disabled]="busy()" (click)="loadAccount()">Carregar sessão</button>
+      }
+      @if (message()) {
+        <p role="status">{{ message() }}</p>
+      }
     </main>
   `,
 })
 class App {
   protected readonly status = signal('Verificando a conexão…');
   protected readonly checking = signal(false);
+  protected readonly session = signal<Session | null>(null);
+  protected readonly libraries = signal<Library[]>([]);
+  protected readonly selectedLibrary = signal<Library | null>(null);
+  protected readonly documents = signal<LibraryDocument[]>([]);
+  protected readonly pendingFile = signal<string | null>(null);
+  protected readonly registering = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly message = signal('');
 
   constructor() {
     void this.checkReadiness();
+    void this.loadAccount();
+  }
+
+  protected toggleRegistration(): void {
+    this.registering.update(value => !value);
+    this.message.set('');
+  }
+
+  protected async loadAccount(): Promise<void> {
+    await this.perform(() => this.refreshSession());
+  }
+
+  protected async authenticate(event: Event, email: string, password: string): Promise<void> {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    await this.perform(async () => {
+      if (this.registering()) {
+        await this.request('/api/auth/register', { email, password });
+        form.reset();
+        this.registering.set(false);
+        this.message.set('Conta criada. Entre com suas credenciais.');
+        return;
+      }
+
+      await this.request('/api/auth/login', { email, password });
+      form.reset();
+      await this.refreshSession();
+    });
+  }
+
+  protected async logout(): Promise<void> {
+    await this.perform(async () => {
+      await this.request('/api/auth/logout', {});
+      await this.refreshSession();
+    });
+  }
+
+  protected async createLibrary(event: Event, name: string): Promise<void> {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    await this.perform(async () => {
+      const response = await this.request('/api/libraries', { name });
+      const library: Library = await response.json();
+      this.libraries.update(items => [library, ...items]);
+      form.reset();
+    });
+  }
+
+  protected async openLibrary(library: Library): Promise<void> {
+    await this.perform(async () => {
+      const response = await this.request(`/api/libraries/${library.id}/documents`);
+      this.documents.set(await response.json());
+      this.selectedLibrary.set(library);
+    });
+  }
+
+  protected async uploadDocument(event: Event, input: HTMLInputElement): Promise<void> {
+    event.preventDefault();
+    const library = this.selectedLibrary();
+    const file = input.files?.[0];
+    if (!library || !file) return;
+
+    await this.perform(async () => {
+      this.pendingFile.set(file.name);
+      const body = new FormData();
+      body.append('file', file);
+      try {
+        const response = await this.request(`/api/libraries/${library.id}/documents`, body);
+        const document: LibraryDocument = await response.json();
+        this.documents.update(items => [document, ...items]);
+        input.value = '';
+      } finally {
+        this.pendingFile.set(null);
+      }
+    });
+  }
+
+  private async refreshSession(): Promise<void> {
+    const response = await this.request('/api/auth/session');
+    const session: Session = await response.json();
+    this.libraries.set([]);
+    this.selectedLibrary.set(null);
+    this.documents.set([]);
+    this.session.set(session);
+    if (session.email) {
+      const libraries = await this.request('/api/libraries');
+      this.libraries.set(await libraries.json());
+    }
+  }
+
+  private async perform(action: () => Promise<void>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.message.set('');
+    try {
+      await action();
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 401 && this.session()?.email) {
+        this.session.set(null);
+        this.libraries.set([]);
+        this.selectedLibrary.set(null);
+        this.documents.set([]);
+        this.message.set('Sua sessão expirou. Carregue a sessão para entrar novamente.');
+      } else {
+        this.message.set(error instanceof RequestError ? error.message : 'Falha ao conectar à API.');
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async request(path: string, body?: object): Promise<Response> {
+    const multipart = body instanceof FormData;
+    const headers = new Headers({ 'X-CSRF-TOKEN': this.session()?.csrfToken ?? '' });
+    if (!multipart) headers.set('Content-Type', 'application/json');
+    const response = await fetch(path, body === undefined ? {} : {
+      method: 'POST',
+      headers,
+      body: multipart ? body : JSON.stringify(body),
+    });
+    if (response.ok) return response;
+    const problem = await response.json().catch(() => null);
+    const messages: Record<number, string> = {
+      401: 'E-mail ou senha inválidos.',
+      409: 'Já existe uma conta com esse e-mail.',
+      413: 'O TXT deve ter até 1 MiB.',
+      429: 'Muitas tentativas. Aguarde um minuto e tente novamente.',
+    };
+    throw new RequestError(response.status, messages[response.status] ??
+      (response.status === 400 && problem?.title ? problem.title : 'Não foi possível concluir a operação.'));
   }
 
   protected async checkReadiness(): Promise<void> {
@@ -35,6 +264,12 @@ class App {
     } finally {
       this.checking.set(false);
     }
+  }
+}
+
+class RequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
   }
 }
 

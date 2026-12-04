@@ -15,4 +15,4 @@
 
 **B. Integração com IA local validada.** O endpoint `POST /api/dev/chat` retornou uma resposta do `qwen2.5:1.5b` via Ollama. Os 10 testes com o provedor simulado passaram. O primeiro carregamento do modelo levou cerca de 93 segundos no teste local e houve uma chamada com timeout após 120 segundos. Uma chamada posterior respondeu, mas apresentou um erro factual. Seguem abertas a avaliação de latência, memória e fidelidade e a escolha do modelo de embeddings.
 
-**C. Próximo marco.** Implementar autenticação e criação e listagem de bibliotecas por usuário. Verificar a separação de acesso com duas contas antes de implementar upload e extração de TXT.
+**C. Documentos em andamento.** O fluxo inclui cadastro em desenvolvimento, login, logout, bibliotecas vinculadas à conta autenticada e upload de TXT em UTF-8 com validação, extração e persistência do texto. O processamento de TXT ocorre durante o envio, e a interface lista os documentos processados. O suporte a PDF textual continua pendente.
