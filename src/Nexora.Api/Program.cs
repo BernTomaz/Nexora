@@ -50,7 +50,7 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
 });
 
-if (builder.Environment.IsDevelopment())
+// Both the authenticated library search and the development chat use the local Ollama client.
 {
     var ollama = builder.Configuration.GetSection("Ollama");
     var address = new Uri(ollama["BaseUrl"] ?? "http://localhost:11434");
@@ -60,10 +60,12 @@ if (builder.Environment.IsDevelopment())
     }
 
     var model = ollama["Model"] ?? "qwen2.5:1.5b";
+    var embeddingModel = ollama["EmbeddingModel"] ?? "embeddinggemma";
     var timeoutSeconds = ollama.GetValue("TimeoutSeconds", 60);
-    if (string.IsNullOrWhiteSpace(model) || timeoutSeconds is < 1 or > 600)
+    if (string.IsNullOrWhiteSpace(model) || string.IsNullOrWhiteSpace(embeddingModel)
+        || embeddingModel.Length > 128 || timeoutSeconds is < 1 or > 600)
     {
-        throw new InvalidOperationException("Configure Ollama:Model and a timeout between 1 and 600 seconds.");
+        throw new InvalidOperationException("Configure the Ollama models and a timeout between 1 and 600 seconds.");
     }
 
     builder.Services.AddHttpClient("Ollama", client =>
@@ -73,6 +75,8 @@ if (builder.Environment.IsDevelopment())
     });
     builder.Services.AddTransient<ILocalChat>(services =>
         new OllamaChat(services.GetRequiredService<IHttpClientFactory>().CreateClient("Ollama"), model));
+    builder.Services.AddTransient(services =>
+        new OllamaEmbeddings(services.GetRequiredService<IHttpClientFactory>().CreateClient("Ollama"), embeddingModel));
 }
 
 var app = builder.Build();

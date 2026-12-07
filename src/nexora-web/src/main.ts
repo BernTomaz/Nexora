@@ -16,6 +16,12 @@ interface LibraryDocument {
   id: string;
   fileName: string;
   status: 'processed';
+  indexed: boolean;
+}
+
+interface LibraryAnswer {
+  answer: string;
+  sources: { documentId: string; fileName: string; chunk: number; excerpt: string }[];
 }
 
 @Component({
@@ -68,12 +74,48 @@ interface LibraryDocument {
                   <li>{{ fileName }} — Processando…</li>
                 }
                 @for (document of documents(); track document.id) {
-                  <li>{{ document.fileName }} — Processado</li>
+                  <li>
+                    {{ document.fileName }}
+                    @if (document.indexed) {
+                      <span> · Indexado</span>
+                    } @else {
+                      <button type="button" class="library-link" [disabled]="busy()"
+                        (click)="indexDocument(document)">
+                        {{ indexing() === document.id ? 'Indexando…' : 'Indexar para busca' }}
+                      </button>
+                    }
+                  </li>
                 } @empty {
                   @if (!pendingFile()) { <li>Nenhum documento enviado.</li> }
                 }
               </ul>
             </section>
+            @if (hasIndexedDocuments()) {
+              <section aria-labelledby="question-title">
+                <h2 id="question-title">Pergunte à biblioteca</h2>
+                <form (submit)="ask($event, question.value)">
+                  <label for="question">Sua pergunta</label>
+                  <input #question id="question" name="question" maxlength="1000" required>
+                  <button [disabled]="busy()">{{ asking() ? 'Buscando resposta…' : 'Perguntar' }}</button>
+                </form>
+                @if (answer(); as result) {
+                  <div aria-live="polite">
+                    <p class="library-answer">{{ result.answer }}</p>
+                    @if (result.sources.length) {
+                      <h3>Fontes</h3>
+                      <ol>
+                        @for (source of result.sources; track source.documentId + ':' + source.chunk) {
+                          <li>
+                            <strong>{{ source.fileName }} · Trecho {{ source.chunk }}</strong>
+                            <blockquote>{{ source.excerpt }}</blockquote>
+                          </li>
+                        }
+                      </ol>
+                    }
+                  </div>
+                }
+              </section>
+            }
           }
         } @else {
           <section aria-labelledby="login-title">
@@ -111,6 +153,9 @@ class App {
   protected readonly selectedLibrary = signal<Library | null>(null);
   protected readonly documents = signal<LibraryDocument[]>([]);
   protected readonly pendingFile = signal<string | null>(null);
+  protected readonly indexing = signal<string | null>(null);
+  protected readonly asking = signal(false);
+  protected readonly answer = signal<LibraryAnswer | null>(null);
   protected readonly registering = signal(false);
   protected readonly busy = signal(false);
   protected readonly message = signal('');
@@ -170,6 +215,7 @@ class App {
       const response = await this.request(`/api/libraries/${library.id}/documents`);
       this.documents.set(await response.json());
       this.selectedLibrary.set(library);
+      this.answer.set(null);
     });
   }
 
@@ -194,12 +240,47 @@ class App {
     });
   }
 
+  protected hasIndexedDocuments(): boolean {
+    return this.documents().some(document => document.indexed);
+  }
+
+  protected async indexDocument(document: LibraryDocument): Promise<void> {
+    const library = this.selectedLibrary();
+    if (!library) return;
+    await this.perform(async () => {
+      this.indexing.set(document.id);
+      try {
+        await this.request(`/api/libraries/${library.id}/documents/${document.id}/index`, {});
+        this.documents.update(items => items.map(item => item.id === document.id ? { ...item, indexed: true } : item));
+      } finally {
+        this.indexing.set(null);
+      }
+    });
+  }
+
+  protected async ask(event: Event, text: string): Promise<void> {
+    event.preventDefault();
+    const library = this.selectedLibrary();
+    if (!library) return;
+    await this.perform(async () => {
+      this.answer.set(null);
+      this.asking.set(true);
+      try {
+        const response = await this.request(`/api/libraries/${library.id}/ask`, { text });
+        this.answer.set(await response.json());
+      } finally {
+        this.asking.set(false);
+      }
+    });
+  }
+
   private async refreshSession(): Promise<void> {
     const response = await this.request('/api/auth/session');
     const session: Session = await response.json();
     this.libraries.set([]);
     this.selectedLibrary.set(null);
     this.documents.set([]);
+    this.answer.set(null);
     this.session.set(session);
     if (session.email) {
       const libraries = await this.request('/api/libraries');
@@ -219,6 +300,7 @@ class App {
         this.libraries.set([]);
         this.selectedLibrary.set(null);
         this.documents.set([]);
+        this.answer.set(null);
         this.message.set('Sua sessão expirou. Carregue a sessão para entrar novamente.');
       } else {
         this.message.set(error instanceof RequestError ? error.message : 'Falha ao conectar à API.');
@@ -245,8 +327,8 @@ class App {
       413: 'O TXT deve ter até 1 MiB.',
       429: 'Muitas tentativas. Aguarde um minuto e tente novamente.',
     };
-    throw new RequestError(response.status, messages[response.status] ??
-      (response.status === 400 && problem?.title ? problem.title : 'Não foi possível concluir a operação.'));
+    throw new RequestError(response.status, problem?.title && [400, 409, 502, 503, 504].includes(response.status)
+      ? problem.title : messages[response.status] ?? 'Não foi possível concluir a operação.');
   }
 
   protected async checkReadiness(): Promise<void> {

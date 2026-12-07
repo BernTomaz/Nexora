@@ -5,7 +5,8 @@
       "launchBrowser": false,
       "launchUrl": "health/ready",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Ollama__TimeoutSeconds": "240"
       },
       "applicationUrl": "https://localhost:57829;http://localhost:5080"
     }

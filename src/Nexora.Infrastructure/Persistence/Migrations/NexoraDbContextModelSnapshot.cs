@@ -51,6 +51,24 @@ namespace Nexora.Infrastructure.Persistence.Migrations
                     b.ToTable("Users", "nexora");
                 });
 
+            modelBuilder.Entity("Nexora.Domain.Libraries.DocumentIndex", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("ChunksJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("DocumentId", "Model");
+
+                    b.ToTable("DocumentIndexes", "nexora");
+                });
+
             modelBuilder.Entity("Nexora.Domain.Libraries.KnowledgeBase", b =>
                 {
                     b.Property<Guid>("Id")
@@ -104,6 +122,15 @@ namespace Nexora.Infrastructure.Persistence.Migrations
                     b.HasIndex("LibraryId");
 
                     b.ToTable("Documents", "nexora");
+                });
+
+            modelBuilder.Entity("Nexora.Domain.Libraries.DocumentIndex", b =>
+                {
+                    b.HasOne("Nexora.Domain.Libraries.LibraryDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Nexora.Domain.Libraries.KnowledgeBase", b =>

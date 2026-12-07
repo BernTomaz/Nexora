@@ -99,6 +99,71 @@ public sealed class AccountLibraryTests
         Assert.Equal(HttpStatusCode.NotFound, writeAsBob.StatusCode);
     }
 
+    [Fact]
+    public async Task IndexesExistingDocumentAndAnswersOnlyFromOwnedLibrary()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var factory = new AccountApiFactory(useOllamaStub: true);
+        using var alice = factory.CreateClient();
+        using var bob = factory.CreateClient();
+        await RegisterAndLogin(alice, "alice@example.com", token);
+        var csrf = await GetCsrf(alice, token);
+        using var library = await Post(alice, "/api/libraries", new { name = "Acervo" }, csrf, token);
+        var path = library.Headers.Location!.AbsolutePath;
+        const string text = "A capital do Brasil é Brasília.\nFDE -- https://example.com/fde\nTO issues -- https://example.com/issues\nMatt Pocock -- https://example.com/matt?tab=repositories&q=";
+        using var uploaded = await Upload(alice, path + "/documents", "brasil.txt", Encoding.UTF8.GetBytes(text), csrf, token);
+        Assert.Equal(HttpStatusCode.Created, uploaded.StatusCode);
+        var document = await uploaded.Content.ReadFromJsonAsync<JsonElement>(token);
+        var indexPath = path + $"/documents/{document.GetProperty("id").GetGuid()}/index";
+        var question = new { text = "Qual é a capital do Brasil?" };
+
+        using var before = await Post(alice, path + "/ask", question, csrf, token);
+        Assert.Equal(HttpStatusCode.Conflict, before.StatusCode);
+        using var indexed = await Post(alice, indexPath, new { }, csrf, token);
+        Assert.Equal(HttpStatusCode.NoContent, indexed.StatusCode);
+        using var repeated = await Post(alice, indexPath, new { }, csrf, token);
+        Assert.Equal(HttpStatusCode.NoContent, repeated.StatusCode);
+        var listed = Assert.Single((await alice.GetFromJsonAsync<JsonElement[]>(path + "/documents", token))!);
+        Assert.True(listed.GetProperty("indexed").GetBoolean());
+
+        using var asked = await Post(alice, path + "/ask", question, csrf, token);
+        Assert.Equal(HttpStatusCode.OK, asked.StatusCode);
+        var answer = await asked.Content.ReadFromJsonAsync<JsonElement>(token);
+        Assert.Equal("Brasília.", answer.GetProperty("answer").GetString());
+        var source = Assert.Single(answer.GetProperty("sources").EnumerateArray());
+        Assert.Equal("brasil.txt", source.GetProperty("fileName").GetString());
+        Assert.Equal(text, source.GetProperty("excerpt").GetString());
+
+        using var acronym = await Post(alice, path + "/ask",
+            new { text = "Qual é o link indicado no documento para saber mais sobre FDE?" }, csrf, token);
+        var acronymAnswer = await acronym.Content.ReadFromJsonAsync<JsonElement>(token);
+        Assert.Equal("https://example.com/fde", acronymAnswer.GetProperty("answer").GetString());
+        Assert.Single(acronymAnswer.GetProperty("sources").EnumerateArray());
+
+        using var listedLinks = await Post(alice, path + "/ask", new
+        {
+            text = "Quais são os três recursos listados no documento e qual link está associado a cada um?"
+        }, csrf, token);
+        Assert.Equal(HttpStatusCode.OK, listedLinks.StatusCode);
+        var links = await listedLinks.Content.ReadFromJsonAsync<JsonElement>(token);
+        Assert.Equal("FDE — https://example.com/fde\nTO issues — https://example.com/issues\nMatt Pocock — https://example.com/matt?tab=repositories&q=",
+            links.GetProperty("answer").GetString());
+        Assert.Equal(text, Assert.Single(links.GetProperty("sources").EnumerateArray()).GetProperty("excerpt").GetString());
+
+        using var unrelated = await Post(alice, path + "/ask", new { text = "Qual é a temperatura de Marte?" }, csrf, token);
+        var noEvidence = await unrelated.Content.ReadFromJsonAsync<JsonElement>(token);
+        Assert.Empty(noEvidence.GetProperty("sources").EnumerateArray());
+        Assert.Equal(1, factory.ChatRequests);
+        Assert.Equal(3, factory.EmbeddingRequests);
+
+        await RegisterAndLogin(bob, "bob@example.com", token);
+        var bobCsrf = await GetCsrf(bob, token);
+        using var foreignAsk = await Post(bob, path + "/ask", question, bobCsrf, token);
+        using var foreignIndex = await Post(bob, indexPath, new { }, bobCsrf, token);
+        Assert.Equal(HttpStatusCode.NotFound, foreignAsk.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, foreignIndex.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> Upload(
         HttpClient client, string path, string name, byte[] bytes, string? csrf, CancellationToken token)
     {
@@ -135,8 +200,11 @@ public sealed class AccountLibraryTests
         return await client.SendAsync(request, token);
     }
 
-    private sealed class AccountApiFactory : WebApplicationFactory<Program>
+    private sealed class AccountApiFactory(bool useOllamaStub = false) : WebApplicationFactory<Program>
     {
+        public int ChatRequests { get; private set; }
+        public int EmbeddingRequests { get; private set; }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
@@ -147,7 +215,40 @@ public sealed class AccountLibraryTests
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 services.RemoveAll<IDbContextOptionsConfiguration<NexoraDbContext>>();
                 services.AddDbContext<NexoraDbContext>(options => options.UseInMemoryDatabase(databaseName));
+                if (useOllamaStub)
+                {
+                    services.AddHttpClient("Ollama").ConfigurePrimaryHttpMessageHandler(() => new OllamaStub(this));
+                }
             });
+        }
+
+        private sealed class OllamaStub(AccountApiFactory factory) : HttpMessageHandler
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                var payload = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
+                JsonContent content;
+                if (request.RequestUri!.AbsolutePath == "/api/embed")
+                {
+                    factory.EmbeddingRequests++;
+                    var vectors = payload.GetProperty("input").EnumerateArray().Select(input =>
+                        input.GetString() is "Qual é a temperatura de Marte?"
+                            ? new[] { 0, 1 } : [1, 0]).ToArray();
+                    content = JsonContent.Create(new { embeddings = vectors });
+                }
+                else
+                {
+                    factory.ChatRequests++;
+                    Assert.Equal("/api/chat", request.RequestUri.AbsolutePath);
+                    Assert.Equal("json", payload.GetProperty("format").GetString());
+                    var prompt = payload.GetProperty("messages")[0].GetProperty("content").GetString()!;
+                    Assert.Contains("evidence", prompt);
+                    const string answer = """{"answer":"Brasília.","sources":[1]}""";
+                    content = JsonContent.Create(new { done = true, message = new { content = answer } });
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            }
         }
     }
 }

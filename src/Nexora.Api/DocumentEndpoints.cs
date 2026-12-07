@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Nexora.Domain.Libraries;
+using Nexora.Infrastructure.Ai;
 using Nexora.Infrastructure.Persistence;
 
 namespace Nexora.Api;
@@ -23,7 +24,7 @@ internal static class DocumentEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        Guid libraryId, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
+        Guid libraryId, ClaimsPrincipal user, NexoraDbContext db, OllamaEmbeddings embeddings, CancellationToken token)
     {
         if (!await OwnsLibraryAsync(libraryId, user, db, token))
         {
@@ -32,7 +33,8 @@ internal static class DocumentEndpoints
 
         var documents = await db.Documents.AsNoTracking().Where(document => document.LibraryId == libraryId)
             .OrderByDescending(document => document.CreatedAt).ThenBy(document => document.Id)
-            .Select(document => new DocumentResponse(document.Id, document.FileName, document.SizeInBytes, document.CreatedAt))
+            .Select(document => new DocumentResponse(document.Id, document.FileName, document.SizeInBytes, document.CreatedAt,
+                db.DocumentIndexes.Any(index => index.DocumentId == document.Id && index.Model == embeddings.Model)))
             .ToListAsync(token);
         return Results.Ok(documents);
     }
@@ -114,11 +116,11 @@ internal static class DocumentEndpoints
         db.Documents.Add(document);
         await db.SaveChangesAsync(token);
         return Results.Json(
-            new DocumentResponse(document.Id, document.FileName, document.SizeInBytes, document.CreatedAt),
+            new DocumentResponse(document.Id, document.FileName, document.SizeInBytes, document.CreatedAt, false),
             statusCode: 201);
     }
 
-    private static Task<bool> OwnsLibraryAsync(
+    internal static Task<bool> OwnsLibraryAsync(
         Guid libraryId, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
     {
         var ownerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -127,7 +129,7 @@ internal static class DocumentEndpoints
 
     private static IResult InvalidFile(string title) => Results.Problem(statusCode: 400, title: title);
 
-    private sealed record DocumentResponse(Guid Id, string FileName, int SizeInBytes, DateTimeOffset CreatedAt)
+    private sealed record DocumentResponse(Guid Id, string FileName, int SizeInBytes, DateTimeOffset CreatedAt, bool Indexed)
     {
         public string Status => "processed";
     }

@@ -9,6 +9,7 @@ public sealed class NexoraDbContext(DbContextOptions<NexoraDbContext> options) :
     public DbSet<UserAccount> Users => Set<UserAccount>();
     public DbSet<KnowledgeBase> Libraries => Set<KnowledgeBase>();
     public DbSet<LibraryDocument> Documents => Set<LibraryDocument>();
+    public DbSet<DocumentIndex> DocumentIndexes => Set<DocumentIndex>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -28,6 +29,12 @@ public sealed class NexoraDbContext(DbContextOptions<NexoraDbContext> options) :
         {
             document.Property(item => item.FileName).HasMaxLength(255);
             document.HasOne<KnowledgeBase>().WithMany().HasForeignKey(item => item.LibraryId);
+        });
+        modelBuilder.Entity<DocumentIndex>(index =>
+        {
+            index.HasKey(item => new { item.DocumentId, item.Model });
+            index.Property(item => item.Model).HasMaxLength(128);
+            index.HasOne<LibraryDocument>().WithMany().HasForeignKey(item => item.DocumentId);
         });
     }
 }

@@ -79,3 +79,16 @@ form button {
   background: #b5cbff;
   color: #121620;
 }
+
+.library-answer {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+blockquote {
+  margin: 0.5rem 0 1rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid #7b89a1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
