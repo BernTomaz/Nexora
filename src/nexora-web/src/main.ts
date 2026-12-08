@@ -21,7 +21,7 @@ interface LibraryDocument {
 
 interface LibraryAnswer {
   answer: string;
-  sources: { documentId: string; fileName: string; chunk: number; excerpt: string }[];
+  sources: { documentId: string; fileName: string; chunk: number; excerpt: string; page: number | null }[];
 }
 
 @Component({
@@ -65,8 +65,8 @@ interface LibraryAnswer {
             <section aria-labelledby="documents-title">
               <h2 id="documents-title">Documentos de {{ library.name }}</h2>
               <form (submit)="uploadDocument($event, fileInput)">
-                <label for="document-file">Arquivo TXT em UTF-8, até 1 MiB</label>
-                <input #fileInput id="document-file" type="file" accept=".txt,text/plain" required>
+                <label for="document-file">TXT em UTF-8 ou PDF textual, até 1 MiB</label>
+                <input #fileInput id="document-file" type="file" accept=".txt,.pdf,text/plain,application/pdf" required>
                 <button [disabled]="busy()">Enviar arquivo</button>
               </form>
               <ul aria-live="polite">
@@ -106,7 +106,7 @@ interface LibraryAnswer {
                       <ol>
                         @for (source of result.sources; track source.documentId + ':' + source.chunk) {
                           <li>
-                            <strong>{{ source.fileName }} · Trecho {{ source.chunk }}</strong>
+                            <strong>{{ source.fileName }} @if (source.page) { · Página {{ source.page }} } · Trecho {{ source.chunk }}</strong>
                             <blockquote>{{ source.excerpt }}</blockquote>
                           </li>
                         }
@@ -324,7 +324,7 @@ class App {
     const messages: Record<number, string> = {
       401: 'E-mail ou senha inválidos.',
       409: 'Já existe uma conta com esse e-mail.',
-      413: 'O TXT deve ter até 1 MiB.',
+      413: 'O arquivo deve ter até 1 MiB.',
       429: 'Muitas tentativas. Aguarde um minuto e tente novamente.',
     };
     throw new RequestError(response.status, problem?.title && [400, 409, 502, 503, 504].includes(response.status)

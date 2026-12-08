@@ -15,6 +15,6 @@
 
 **B. Integração com IA local validada.** O endpoint `POST /api/dev/chat` retornou uma resposta do `qwen2.5:1.5b` via Ollama. Os 10 testes com o provedor simulado passaram. O primeiro carregamento do modelo levou cerca de 93 segundos no teste local e houve uma chamada com timeout após 120 segundos. Uma chamada posterior respondeu, mas apresentou um erro factual. Seguem abertas a avaliação de latência, memória e fidelidade e a escolha do modelo de embeddings.
 
-**C. Documentos em andamento.** O fluxo inclui cadastro em desenvolvimento, login, logout, bibliotecas vinculadas à conta autenticada e upload de TXT em UTF-8 com validação, extração e persistência do texto. O processamento de TXT ocorre durante o envio, e a interface lista os documentos processados. O suporte a PDF textual continua pendente.
+**C. Documentos em andamento.** O fluxo inclui cadastro em desenvolvimento, login, logout, bibliotecas vinculadas à conta autenticada e upload de TXT em UTF-8 e PDF textual com extração durante o envio. PDFs sem texto extraível precisam de OCR, que continua pendente.
 
 **D. Primeiro fluxo de RAG implementado para TXT.** A aplicação indexa documentos existentes sob demanda, persiste os embeddings por documento e modelo e responde a perguntas com trechos da biblioteca selecionada. A avaliação com modelos reais deve medir qualidade da recuperação, latência e fidelidade das respostas.

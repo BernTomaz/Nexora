@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.DataProtection;
@@ -162,6 +166,61 @@ public sealed class AccountLibraryTests
         using var foreignIndex = await Post(bob, indexPath, new { }, bobCsrf, token);
         Assert.Equal(HttpStatusCode.NotFound, foreignAsk.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, foreignIndex.StatusCode);
+    }
+
+    [Fact]
+    public async Task PdfSearchCitesTheOriginalPage()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var factory = new AccountApiFactory(useOllamaStub: true);
+        using var client = factory.CreateClient();
+        await RegisterAndLogin(client, "alice@example.com", token);
+        var csrf = await GetCsrf(client, token);
+        using var library = await Post(client, "/api/libraries", new { name = "Acervo" }, csrf, token);
+        var path = library.Headers.Location!.AbsolutePath;
+        var empty = new PdfDocumentBuilder();
+        empty.AddPage(PageSize.A4);
+        using var rejected = await Upload(client, path + "/documents", "sem-texto.pdf", empty.Build(), csrf, token);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Contains("OCR", await rejected.Content.ReadAsStringAsync(token));
+
+        var pdf = new PdfDocumentBuilder();
+        var font = pdf.AddStandard14Font(Standard14Font.Helvetica);
+        pdf.AddPage(PageSize.A4);
+        var page = pdf.AddPage(PageSize.A4);
+        page.AddText("Capital do Brasil: Brasilia.", 12, new PdfPoint(25, 700), font);
+        page.AddText("Reconhecimento: Portaria MEC n. 291, de 16/05/2014", 12, new PdfPoint(25, 675), font);
+        page.AddText("Renovacao: Portaria MEC n. 155, de 21/06/2023", 12, new PdfPoint(25, 650), font);
+        using var uploaded = await Upload(client, path + "/documents", "brasil.pdf", pdf.Build(), csrf, token);
+        Assert.Equal(HttpStatusCode.Created, uploaded.StatusCode);
+        var document = await uploaded.Content.ReadFromJsonAsync<JsonElement>(token);
+        var indexPath = path + $"/documents/{document.GetProperty("id").GetGuid()}/index";
+        using var indexed = await Post(client, indexPath, new { }, csrf, token);
+        Assert.Equal(HttpStatusCode.NoContent, indexed.StatusCode);
+        using var asked = await Post(client, path + "/ask", new { text = "Qual é a capital do Brasil?" }, csrf, token);
+        Assert.Equal(HttpStatusCode.OK, asked.StatusCode);
+        var answer = await asked.Content.ReadFromJsonAsync<JsonElement>(token);
+        var source = Assert.Single(answer.GetProperty("sources").EnumerateArray());
+        Assert.Equal("brasil.pdf", source.GetProperty("fileName").GetString());
+        Assert.Equal(2, source.GetProperty("page").GetInt32());
+        Assert.Contains("Capital do Brasil: Brasilia.", source.GetProperty("excerpt").GetString());
+
+        foreach (var (question, expected, label) in new[]
+        {
+            ("Qual é o número da portaria do MEC que renovou o reconhecimento do curso?", "Portaria MEC nº 155, de 21/06/2023.", "Renovacao:"),
+            ("Qual é o número da portaria do MEC de reconhecimento do curso?", "Portaria MEC nº 291, de 16/05/2014.", "Reconhecimento:")
+        })
+        {
+            using var response = await Post(client, path + "/ask", new { text = question }, csrf, token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>(token);
+            Assert.Equal(expected, result.GetProperty("answer").GetString());
+            var evidence = Assert.Single(result.GetProperty("sources").EnumerateArray());
+            Assert.Equal(2, evidence.GetProperty("page").GetInt32());
+            Assert.StartsWith(label, evidence.GetProperty("excerpt").GetString());
+        }
+        Assert.Equal(1, factory.ChatRequests);
+        Assert.Equal(2, factory.EmbeddingRequests);
     }
 
     private static async Task<HttpResponseMessage> Upload(

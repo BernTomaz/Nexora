@@ -43,9 +43,9 @@ internal static class LibrarySearchEndpoints
             return Results.NotFound();
         }
 
-        var text = await db.Documents.Where(document => document.Id == documentId && document.LibraryId == libraryId)
-            .Select(document => document.Text).SingleOrDefaultAsync(token);
-        if (text is null)
+        var document = await db.Documents.Where(document => document.Id == documentId && document.LibraryId == libraryId)
+            .Select(document => new { document.Text, document.FileName }).SingleOrDefaultAsync(token);
+        if (document is null)
         {
             return Results.NotFound();
         }
@@ -56,10 +56,10 @@ internal static class LibrarySearchEndpoints
         }
 
         var chunks = new List<IndexedChunk>();
-        foreach (var batch in Split(text).Chunk(16))
+        foreach (var batch in SplitDocument(document.Text, document.FileName).Chunk(16))
         {
-            var vectors = await embeddings.EmbedAsync(batch, token);
-            chunks.AddRange(batch.Select((chunk, index) => new IndexedChunk(chunk, vectors[index])));
+            var vectors = await embeddings.EmbedAsync(batch.Select(chunk => chunk.Text).ToArray(), token);
+            chunks.AddRange(batch.Select((chunk, index) => new IndexedChunk(chunk.Text, vectors[index], chunk.Page)));
         }
 
         db.DocumentIndexes.Add(new DocumentIndex
@@ -104,6 +104,37 @@ internal static class LibrarySearchEndpoints
             return Results.Problem(statusCode: 409, title: "Indexe pelo menos um documento desta biblioteca.");
         }
 
+        // Use the labeled entry for official numbers and dates, which can coexist in one chunk.
+        if (Regex.IsMatch(question, @"^qual\b.*\b(?:número|data)\b.*\bportaria\b.*\breconhecimento\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            var label = Regex.IsMatch(question, @"\b(?:renovou|renovação)\b",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ? "Renova[çc][ãa]o" : "Reconhecimento";
+            var entry = new Regex($@"(?<![\p{{L}}\p{{N}}]){label}\s*:\s*Portaria\s+MEC\s+n\.?\s*[º°o]?\s*(?<number>\d+)\s*,\s*de\s+(?<date>\d{{2}}/\d{{2}}/\d{{4}})",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            var matches = new Dictionary<string, Source>(StringComparer.Ordinal);
+            await foreach (var index in indexes.AsAsyncEnumerable().WithCancellation(token))
+            {
+                var chunks = JsonSerializer.Deserialize<IndexedChunk[]>(index.ChunksJson, JsonOptions)!;
+                for (var i = 0; i < chunks.Length; i++)
+                {
+                    foreach (Match match in entry.Matches(chunks[i].Text))
+                    {
+                        var answerText = $"Portaria MEC nº {match.Groups["number"].Value}, de {match.Groups["date"].Value}.";
+                        matches.TryAdd(answerText, new Source(index.Id, index.FileName, i + 1, match.Value, chunks[i].Page));
+                    }
+                }
+            }
+
+            if (matches.Count == 1)
+            {
+                var match = matches.Single();
+                return Results.Ok(new { answer = match.Key, sources = new[] { match.Value } });
+            }
+
+            return InsufficientEvidence();
+        }
+
         var linkQuestion = LinkQuestion.Match(question);
         if (Regex.IsMatch(question,
             @"^(?:quais (?:são )?os três recursos listados no documento e qual link está associado a cada um|liste os três recursos (?:do documento )?com seus links)\??$",
@@ -116,15 +147,15 @@ internal static class LibrarySearchEndpoints
             if (documents.Count == 1)
             {
                 var document = documents[0];
-                var entries = Regex.Matches(document.Text,
+                var entries = Regex.Matches(document.Text.Replace('\f', '\n'),
                     @"^[ \t]*(?<label>[^\r\n:–—]{1,100}?)[ \t]*(?:[:–—]|-+)[ \t]*(?<url>https?://[^\s<>]+)[ \t]*\r?$",
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Multiline);
                 if (entries.Count == 3 &&
                     entries.All(entry => Uri.TryCreate(entry.Groups["url"].Value, UriKind.Absolute, out var url) && url.Host.Length > 0))
                 {
-                    var chunks = Split(document.Text).ToArray();
+                    var chunks = SplitDocument(document.Text, document.FileName).ToArray();
                     var entryChunks = entries.Select(entry => Array.FindIndex(chunks,
-                        chunk => chunk.Contains(entry.Value.Trim(), StringComparison.Ordinal))).ToArray();
+                        chunk => chunk.Text.Contains(entry.Value.Trim(), StringComparison.Ordinal))).ToArray();
                     if (entryChunks.All(index => index >= 0))
                     {
                         var answerText = string.Join("\n", entries.Select(entry =>
@@ -133,7 +164,7 @@ internal static class LibrarySearchEndpoints
                         {
                             answer = answerText,
                             sources = entryChunks.Distinct().Select(index =>
-                                new Source(document.Id, document.FileName, index + 1, chunks[index])).ToArray()
+                                new Source(document.Id, document.FileName, index + 1, chunks[index].Text, chunks[index].Page)).ToArray()
                         });
                     }
                 }
@@ -156,7 +187,7 @@ internal static class LibrarySearchEndpoints
                         var url = line.Groups["url"].Value;
                         if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Host.Length > 0)
                         {
-                            links.TryAdd(url, new Source(index.Id, index.FileName, i + 1, chunks[i].Text));
+                            links.TryAdd(url, new Source(index.Id, index.FileName, i + 1, chunks[i].Text, chunks[i].Page));
                         }
                     }
                 }
@@ -182,7 +213,7 @@ internal static class LibrarySearchEndpoints
                 var exactAcronym = acronyms.Count > 0 && Acronym.Matches(chunk.Text).Any(match => acronyms.Contains(match.Value));
                 if (score < MinimumSimilarity && !exactAcronym) continue;
                 if (exactAcronym) score += 2;
-                best.Enqueue(new Source(index.Id, index.FileName, i + 1, chunk.Text), score);
+                best.Enqueue(new Source(index.Id, index.FileName, i + 1, chunk.Text, chunk.Page), score);
                 if (best.Count > SourceLimit) best.Dequeue();
             }
         }
@@ -224,6 +255,16 @@ internal static class LibrarySearchEndpoints
 
     private static IResult InsufficientEvidence() =>
         Results.Ok(new { answer = "Não encontrei evidência suficiente nos documentos desta biblioteca.", sources = Array.Empty<Source>() });
+
+    private static IEnumerable<(string Text, int? Page)> SplitDocument(string text, string fileName)
+    {
+        if (!string.Equals(Path.GetExtension(fileName), ".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            return Split(text).Select(chunk => (chunk, (int?)null));
+        }
+
+        return text.Split('\f').SelectMany((page, index) => Split(page).Select(chunk => (chunk, (int?)(index + 1))));
+    }
 
     private static IEnumerable<string> Split(string text)
     {
@@ -274,8 +315,8 @@ internal static class LibrarySearchEndpoints
         }
     }
 
-    private sealed record IndexedChunk(string Text, float[] Vector);
-    private sealed record Source(Guid DocumentId, string FileName, int Chunk, string Excerpt);
+    private sealed record IndexedChunk(string Text, float[] Vector, int? Page = null);
+    private sealed record Source(Guid DocumentId, string FileName, int Chunk, string Excerpt, int? Page);
     private sealed record Question(string? Text);
     private sealed record ModelAnswer(string? Answer, int[]? Sources);
 }

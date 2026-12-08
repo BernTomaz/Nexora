@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Nexora.Domain.Libraries;
 using Nexora.Infrastructure.Ai;
+using Nexora.Infrastructure.Documents;
 using Nexora.Infrastructure.Persistence;
 
 namespace Nexora.Api;
@@ -49,12 +50,12 @@ internal static class DocumentEndpoints
 
         if (request.ContentLength > MaxRequestBytes)
         {
-            return Results.Problem(statusCode: 413, title: "O TXT deve ter até 1 MiB.");
+            return Results.Problem(statusCode: 413, title: "O arquivo deve ter até 1 MiB.");
         }
 
         if (!request.HasFormContentType)
         {
-            return InvalidFile("Envie um arquivo TXT.");
+            return InvalidFile("Envie um arquivo TXT ou PDF.");
         }
 
         IFormCollection form;
@@ -69,19 +70,19 @@ internal static class DocumentEndpoints
 
         if (form.Files.Count != 1 || form.Files.GetFile("file") is not { } file || file.Length == 0)
         {
-            return InvalidFile("Envie um único arquivo TXT não vazio.");
+            return InvalidFile("Envie um único arquivo TXT ou PDF não vazio.");
         }
 
         if (file.Length > MaxFileBytes)
         {
-            return Results.Problem(statusCode: 413, title: "O TXT deve ter até 1 MiB.");
+            return Results.Problem(statusCode: 413, title: "O arquivo deve ter até 1 MiB.");
         }
 
         var fileName = Path.GetFileName(file.FileName.Replace('\\', '/'));
-        if (fileName.Length > 255 || fileName.Any(char.IsControl) ||
-            !string.Equals(Path.GetExtension(fileName), ".txt", StringComparison.OrdinalIgnoreCase))
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        if (fileName.Length > 255 || fileName.Any(char.IsControl) || extension is not (".txt" or ".pdf"))
         {
-            return InvalidFile("Use um nome de até 255 caracteres com a extensão .txt.");
+            return InvalidFile("Use um nome de até 255 caracteres com a extensão .txt ou .pdf.");
         }
 
         var bytes = new byte[(int)file.Length];
@@ -93,15 +94,19 @@ internal static class DocumentEndpoints
         string text;
         try
         {
-            text = StrictUtf8.GetString(bytes).TrimStart('\uFEFF');
+            text = extension == ".pdf" ? PdfTextExtractor.Extract(bytes, token) : StrictUtf8.GetString(bytes).TrimStart('\uFEFF');
         }
         catch (DecoderFallbackException)
         {
             return InvalidFile("Salve o TXT com a codificação UTF-8.");
         }
+        catch (InvalidDataException exception)
+        {
+            return InvalidFile(exception.Message);
+        }
 
-        if (string.IsNullOrWhiteSpace(text) || text.Any(character =>
-            char.IsControl(character) && character is not ('\r' or '\n' or '\t')))
+        if (extension == ".txt" && (string.IsNullOrWhiteSpace(text) || text.Any(character =>
+            char.IsControl(character) && character is not ('\r' or '\n' or '\t'))))
         {
             return InvalidFile("O TXT deve conter texto legível.");
         }

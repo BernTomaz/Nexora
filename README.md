@@ -84,11 +84,11 @@ Depois de aplicar as migrações, abra o Angular e use **Criar uma conta**. A AP
 
 O login usa cookie de sessão HTTP-only. O Angular obtém o token antifalsificação em `GET /api/auth/session` e envia o cabeçalho `X-CSRF-TOKEN` nas operações que alteram estado. O provisionamento de contas para produção fica para uma etapa posterior.
 
-## Enviar um TXT
+## Enviar documentos
 
 Aplique as migrações para criar `nexora.Documents`. Entre na aplicação, selecione uma biblioteca e envie um arquivo `.txt` em UTF-8 de até 1 MiB. A interface exibe **Processando…** durante o envio e **Processado** depois que o texto extraído é salvo no SQL Server. Arquivos inválidos são rejeitados com uma mensagem.
 
-O processamento de TXT ocorre na própria requisição. O suporte a PDF textual está pendente.
+O upload também aceita PDF textual de até 1 MiB e 100 páginas. A extração preserva as páginas para a citação, e um PDF sem texto extraível recebe uma mensagem sobre OCR. A extração ocorre durante o upload.
 
 ## Perguntar sobre documentos da biblioteca
 
@@ -100,8 +100,8 @@ ollama pull qwen2.5:1.5b
 ```
 
 1. Aplique a migração `DocumentSearchIndex` usando o comando de atualização do banco acima e reinicie a API.
-2. Entre no Angular, abra uma biblioteca e clique em **Indexar para busca** em um TXT. O mesmo fluxo funciona para TXTs que já estavam no banco.
-3. Em **Pergunte à biblioteca**, envie uma pergunta sobre o TXT. A API busca trechos dos documentos indexados daquela biblioteca e devolve uma resposta com trechos citados ou informa que a evidência é insuficiente.
+2. Entre no Angular, abra uma biblioteca e clique em **Indexar para busca** em um TXT ou PDF. O mesmo fluxo funciona para TXTs que já estavam no banco.
+3. Em **Pergunte à biblioteca**, envie uma pergunta sobre o documento. A API cita o trecho e a página original em PDFs ou informa que a evidência é insuficiente.
 
 O índice usa embeddings do Ollama e armazena os vetores no SQL Server. A API ordena os trechos por similaridade de cosseno em memória, uma abordagem inicial para bibliotecas pequenas. Configure o modelo de embeddings com `Ollama__EmbeddingModel`. Ao mudar o modelo, indexe novamente os documentos na interface. A indexação é acionada por documento e roda na própria requisição.
 
