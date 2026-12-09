@@ -63,7 +63,8 @@ internal static class DocumentEndpoints
         {
             form = await request.ReadFormAsync(token);
         }
-        catch (InvalidDataException)
+        catch (Exception exception) when (exception is InvalidDataException ||
+            exception is IOException and not BadHttpRequestException && !token.IsCancellationRequested)
         {
             return InvalidFile("O envio do arquivo é inválido.");
         }

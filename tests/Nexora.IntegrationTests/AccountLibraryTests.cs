@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Nexora.IntegrationTests;
 
-public sealed class AccountLibraryTests
+public sealed partial class AccountLibraryTests
 {
     [Fact]
     public async Task LibrariesAreVisibleOnlyToTheirOwner()
@@ -223,6 +223,41 @@ public sealed class AccountLibraryTests
         Assert.Equal(2, factory.EmbeddingRequests);
     }
 
+    [Theory]
+    [InlineData(null, "Senha-local-2026")]
+    [InlineData("invalid", "Senha-local-2026")]
+    [InlineData("user@example.com", "short")]
+    [InlineData("user@example.com", "            ")]
+    [InlineData("user@example.com", null)]
+    public async Task InvalidCredentialsAreRejected(string? email, string? password)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var factory = new AccountApiFactory();
+        using var client = factory.CreateClient();
+        var csrf = await GetCsrf(client, token);
+        using var register = await Post(client, "/api/auth/register", new { email, password }, csrf, token);
+        Assert.Equal(HttpStatusCode.BadRequest, register.StatusCode);
+        using var login = await Post(client, "/api/auth/login", new { email, password }, csrf, token);
+        Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<NexoraDbContext>().Users.ToListAsync(token));
+    }
+
+    [Fact]
+    public async Task DuplicateEmailIsRejectedRegardlessOfCaseAndWhitespace()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var factory = new AccountApiFactory();
+        using var client = factory.CreateClient();
+        await RegisterAndLogin(client, "alice@example.com", token);
+        var csrf = await GetCsrf(client, token);
+        using var duplicate = await Post(client, "/api/auth/register",
+            new { email = " ALICE@example.com ", password = "Senha-local-2026" }, csrf, token);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        Assert.Single(await scope.ServiceProvider.GetRequiredService<NexoraDbContext>().Users.ToListAsync(token));
+    }
+
     private static async Task<HttpResponseMessage> Upload(
         HttpClient client, string path, string name, byte[] bytes, string? csrf, CancellationToken token)
     {
@@ -261,6 +296,9 @@ public sealed class AccountLibraryTests
 
     private sealed class AccountApiFactory(bool useOllamaStub = false) : WebApplicationFactory<Program>
     {
+        public Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor? SaveInterceptor { get; set; }
+        public string? ChatAnswer { get; set; }
+        public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? Failure { get; set; }
         public int ChatRequests { get; private set; }
         public int EmbeddingRequests { get; private set; }
 
@@ -273,7 +311,11 @@ public sealed class AccountLibraryTests
             {
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 services.RemoveAll<IDbContextOptionsConfiguration<NexoraDbContext>>();
-                services.AddDbContext<NexoraDbContext>(options => options.UseInMemoryDatabase(databaseName));
+                services.AddDbContext<NexoraDbContext>(options =>
+                {
+                    options.UseInMemoryDatabase(databaseName);
+                    if (SaveInterceptor is not null) options.AddInterceptors(SaveInterceptor);
+                });
                 if (useOllamaStub)
                 {
                     services.AddHttpClient("Ollama").ConfigurePrimaryHttpMessageHandler(() => new OllamaStub(this));
@@ -285,6 +327,7 @@ public sealed class AccountLibraryTests
         {
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
             {
+                if (factory.Failure is not null) return await factory.Failure(request, token);
                 var payload = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
                 JsonContent content;
                 if (request.RequestUri!.AbsolutePath == "/api/embed")
@@ -303,7 +346,7 @@ public sealed class AccountLibraryTests
                     var prompt = payload.GetProperty("messages")[0].GetProperty("content").GetString()!;
                     Assert.Contains("evidence", prompt);
                     const string answer = """{"answer":"Brasília.","sources":[1]}""";
-                    content = JsonContent.Create(new { done = true, message = new { content = answer } });
+                    content = JsonContent.Create(new { done = true, message = new { content = factory.ChatAnswer ?? answer } });
                 }
 
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };

@@ -87,6 +87,9 @@ public sealed class OllamaChatTests
     [Theory]
     [InlineData("{}")]
     [InlineData("invalid-json")]
+    [InlineData("""{"done":true,"message":null}""")]
+    [InlineData("""{"done":true,"message":{"content":" "}}""")]
+    [InlineData("""{"done":false,"message":{"content":"partial"}}""")]
     public async Task ReturnsBadGatewayForInvalidReply(string body)
     {
         using var factory = CreateFactory((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
@@ -109,6 +112,16 @@ public sealed class OllamaChatTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.BadGateway)]
+    public async Task MapsProviderHttpStatus(HttpStatusCode providerStatus, HttpStatusCode expected)
+    {
+        using var factory = CreateFactory((_, _) => Task.FromResult(new HttpResponseMessage(providerStatus)));
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/dev/chat", new { prompt = "Hello" }, TestContext.Current.CancellationToken);
+        Assert.Equal(expected, response.StatusCode);
+    }
     private static WebApplicationFactory<Program> CreateFactory(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, string environment = "Development")
     {

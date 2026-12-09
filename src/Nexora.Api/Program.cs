@@ -12,8 +12,11 @@ using Nexora.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var connectionString = builder.Configuration.GetConnectionString("Nexora")
-    ?? throw new InvalidOperationException("Configure ConnectionStrings__Nexora before starting the API.");
+var connectionString = builder.Configuration.GetConnectionString("Nexora");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException("Configure ConnectionStrings__Nexora before starting the API.");
+}
 
 builder.Services.AddDbContext<NexoraDbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddProblemDetails();
