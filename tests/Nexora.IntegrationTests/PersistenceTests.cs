@@ -36,7 +36,7 @@ public sealed class PersistenceTests
         using var db = CreateSqlContext();
         Assert.False(db.Database.HasPendingModelChanges());
         var sql = db.GetService<IMigrator>().GenerateScript();
-        foreach (var table in new[] { "Users", "Libraries", "Documents", "DocumentIndexes" })
+        foreach (var table in new[] { "Users", "Libraries", "Documents", "DocumentIndexes", "Conversations", "Messages", "AgentExecutions" })
             Assert.Contains($"CREATE TABLE [nexora].[{table}]", sql);
         Assert.Contains("CREATE UNIQUE INDEX [IX_Users_NormalizedEmail]", sql);
         Assert.Contains("FOREIGN KEY ([OwnerId])", sql);
@@ -58,7 +58,7 @@ public sealed class PersistenceTests
 
         var rollback = migrator.GenerateScript(migrations[^1], Migration.InitialDatabase);
         var lastPosition = -1;
-        foreach (var table in new[] { "DocumentIndexes", "Documents", "Libraries", "Users" })
+        foreach (var table in new[] { "AgentExecutions", "Messages", "Conversations", "Libraries", "Users" })
         {
             var position = rollback.IndexOf($"DROP TABLE [nexora].[{table}]", StringComparison.Ordinal);
             Assert.True(position > lastPosition, $"Missing or out-of-order rollback for {table}");

@@ -51,6 +51,70 @@ namespace Nexora.Infrastructure.Persistence.Migrations
                     b.ToTable("Users", "nexora");
                 });
 
+            modelBuilder.Entity("Nexora.Domain.Libraries.AgentExecution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChatModel")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<long>("DurationMilliseconds")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("EmbeddingModel")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Tool")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique();
+
+                    b.ToTable("AgentExecutions", "nexora");
+                });
+
+            modelBuilder.Entity("Nexora.Domain.Libraries.Conversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("LibraryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LibraryId", "CreatedAt");
+
+                    b.ToTable("Conversations", "nexora");
+                });
+
             modelBuilder.Entity("Nexora.Domain.Libraries.DocumentIndex", b =>
                 {
                     b.Property<Guid>("DocumentId")
@@ -124,6 +188,58 @@ namespace Nexora.Infrastructure.Persistence.Migrations
                     b.ToTable("Documents", "nexora");
                 });
 
+            modelBuilder.Entity("Nexora.Domain.Libraries.Message", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Answer")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool?>("Helpful")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Question")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("SourcesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId", "CreatedAt");
+
+                    b.ToTable("Messages", "nexora");
+                });
+
+            modelBuilder.Entity("Nexora.Domain.Libraries.AgentExecution", b =>
+                {
+                    b.HasOne("Nexora.Domain.Libraries.Message", null)
+                        .WithOne()
+                        .HasForeignKey("Nexora.Domain.Libraries.AgentExecution", "MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nexora.Domain.Libraries.Conversation", b =>
+                {
+                    b.HasOne("Nexora.Domain.Libraries.KnowledgeBase", null)
+                        .WithMany()
+                        .HasForeignKey("LibraryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Nexora.Domain.Libraries.DocumentIndex", b =>
                 {
                     b.HasOne("Nexora.Domain.Libraries.LibraryDocument", null)
@@ -147,6 +263,15 @@ namespace Nexora.Infrastructure.Persistence.Migrations
                     b.HasOne("Nexora.Domain.Libraries.KnowledgeBase", null)
                         .WithMany()
                         .HasForeignKey("LibraryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nexora.Domain.Libraries.Message", b =>
+                {
+                    b.HasOne("Nexora.Domain.Libraries.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

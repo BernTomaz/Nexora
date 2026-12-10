@@ -15,6 +15,7 @@ internal static class LibraryEndpoints
         libraries.MapGet("/{id:guid}", FindAsync).WithName("GetLibrary");
         DocumentEndpoints.Map(libraries);
         LibrarySearchEndpoints.Map(libraries);
+        ConversationEndpoints.Map(libraries);
         libraries.MapPost("/", CreateAsync)
             .WithMetadata(new RequestSizeLimitAttribute(4 * 1024))
             .AddEndpointFilter(AccountEndpoints.ValidateAntiforgery);

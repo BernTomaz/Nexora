@@ -15,7 +15,7 @@ O Nexora organiza documentos em bibliotecas pesquisáveis. O usuário faz pergun
 - [ ] Usuário autenticado cria uma biblioteca, envia um arquivo válido e acompanha o processamento.
 - [ ] A consulta ao arquivo processado responde com fontes verificáveis por documento, trecho e página, quando disponível.
 - [ ] Sem evidência suficiente, o sistema comunica a limitação.
-- [ ] Histórico e auditoria básica são persistidos.
+- [x] Histórico e auditoria básica são persistidos (fluxo automatizado; validação local com SQL Server pendente).
 - [ ] Testes cobrem permissões, regras de negócio e falhas de integração.
 - [ ] O ambiente local pode ser reproduzido seguindo o README.
 

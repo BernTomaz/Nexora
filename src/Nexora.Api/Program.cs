@@ -65,7 +65,7 @@ builder.Services.AddRateLimiter(options =>
     var model = ollama["Model"] ?? "qwen2.5:1.5b";
     var embeddingModel = ollama["EmbeddingModel"] ?? "embeddinggemma";
     var timeoutSeconds = ollama.GetValue("TimeoutSeconds", 60);
-    if (string.IsNullOrWhiteSpace(model) || string.IsNullOrWhiteSpace(embeddingModel)
+    if (string.IsNullOrWhiteSpace(model) || model.Length > 128 || string.IsNullOrWhiteSpace(embeddingModel)
         || embeddingModel.Length > 128 || timeoutSeconds is < 1 or > 600)
     {
         throw new InvalidOperationException("Configure the Ollama models and a timeout between 1 and 600 seconds.");

@@ -18,3 +18,6 @@
 **C. Documentos em andamento.** O fluxo inclui cadastro em desenvolvimento, login, logout, bibliotecas vinculadas à conta autenticada e upload de TXT em UTF-8 e PDF textual com extração durante o envio. PDFs sem texto extraível precisam de OCR, que continua pendente.
 
 **D. Primeiro fluxo de RAG implementado para TXT.** A aplicação indexa documentos existentes sob demanda, persiste os embeddings por documento e modelo e responde a perguntas com trechos da biblioteca selecionada. A avaliação com modelos reais deve medir qualidade da recuperação, latência e fidelidade das respostas.
+
+
+**E. Agente consultor em funcionamento inicial.** Conversas e mensagens persistidas por biblioteca, fontes, três perguntas recentes como contexto, auditoria por tentativa e feedback. O Angular permite criar, reabrir e consultar conversas. A validação de fidelidade com Ollama real e a avaliação de latência continuam pendentes.

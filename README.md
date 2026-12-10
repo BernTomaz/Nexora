@@ -101,11 +101,19 @@ ollama pull qwen2.5:1.5b
 
 1. Aplique a migração `DocumentSearchIndex` usando o comando de atualização do banco acima e reinicie a API.
 2. Entre no Angular, abra uma biblioteca e clique em **Indexar para busca** em um TXT ou PDF. O mesmo fluxo funciona para TXTs que já estavam no banco.
-3. Em **Pergunte à biblioteca**, envie uma pergunta sobre o documento. A API cita o trecho e a página original em PDFs ou informa que a evidência é insuficiente.
+3. Em **Pergunte à biblioteca**, crie uma conversa e envie uma pergunta sobre o documento. A API cita o trecho e a página original em PDFs ou informa que a evidência é insuficiente.
 
 O índice usa embeddings do Ollama e armazena os vetores no SQL Server. A API ordena os trechos por similaridade de cosseno em memória, uma abordagem inicial para bibliotecas pequenas. Configure o modelo de embeddings com `Ollama__EmbeddingModel`. Ao mudar o modelo, indexe novamente os documentos na interface. A indexação é acionada por documento e roda na própria requisição.
 
 O perfil de desenvolvimento do Visual Studio dá ao Ollama até 240 segundos por chamada para permitir o carregamento inicial dos modelos. Se iniciar a API com `--no-launch-profile`, defina `$env:Ollama__TimeoutSeconds = '240'` na mesma aba antes de executar `dotnet run`.
+
+## Conversas, histórico e auditoria
+
+Aplique a migração `ConversationsAndAudit` antes de iniciar a API. Na biblioteca, crie uma conversa, faça uma pergunta e depois uma pergunta complementar. Selecione outra conversa ou reabra a anterior para consultar o histórico e avaliar a resposta como útil ou não útil.
+
+As mensagens, fontes e feedback ficam em `nexora.Messages`; a sessão fica em `nexora.Conversations`. Cada tentativa válida registra modelo configurado, modelo de embeddings, duração, ferramenta e estado em `nexora.AgentExecutions`. O histórico usa as três últimas perguntas com fontes apenas como contexto, nunca como evidência. A resposta continua restrita aos documentos autorizados. A interface lista até 100 conversas e as 100 mensagens mais recentes por conversa.
+
+A API mantém o endpoint anterior de perguntas avulsas para compatibilidade. O fluxo de conversas registra falhas do provedor, mas não garante registro de pedidos cancelados pelo cliente.
 
 ## Testar o chat local
 

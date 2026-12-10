@@ -19,8 +19,14 @@ interface LibraryDocument {
   indexed: boolean;
 }
 
+interface Conversation { id: string; title: string; }
+
 interface LibraryAnswer {
-  answer: string;
+  id: string;
+  question: string;
+  answer: string | null;
+  helpful: boolean | null;
+  execution: { status: string; durationMilliseconds: number };
   sources: { documentId: string; fileName: string; chunk: number; excerpt: string; page: number | null }[];
 }
 
@@ -90,17 +96,38 @@ interface LibraryAnswer {
                 }
               </ul>
             </section>
-            @if (hasIndexedDocuments()) {
               <section aria-labelledby="question-title">
                 <h2 id="question-title">Pergunte à biblioteca</h2>
+                <form (submit)="createConversation($event, title.value)">
+                  <label for="conversation-title">Nova conversa</label>
+                  <input #title id="conversation-title" maxlength="120" required placeholder="Título da conversa">
+                  <button [disabled]="busy()">Criar conversa</button>
+                </form>
+                <ul>
+                  @for (conversation of conversations(); track conversation.id) {
+                    <li><button type="button" class="library-link" [disabled]="busy()"
+                      [attr.aria-pressed]="activeConversation()?.id === conversation.id"
+                      (click)="openConversation(conversation)">{{ conversation.title }}</button></li>
+                  }
+                </ul>
+                @if (activeConversation() && hasIndexedDocuments()) {
                 <form (submit)="ask($event, question.value)">
                   <label for="question">Sua pergunta</label>
                   <input #question id="question" name="question" maxlength="1000" required>
                   <button [disabled]="busy()">{{ asking() ? 'Buscando resposta…' : 'Perguntar' }}</button>
                 </form>
-                @if (answer(); as result) {
+                }
+                @for (result of messages(); track result.id) {
                   <div aria-live="polite">
-                    <p class="library-answer">{{ result.answer }}</p>
+                    <p><strong>Você:</strong> {{ result.question }}</p>
+                    @if (result.answer !== null) {
+                      <p class="library-answer">{{ result.answer }}</p>
+                      <p>Tempo: {{ result.execution.durationMilliseconds }} ms</p>
+                      <button type="button" class="secondary" [disabled]="busy()" [attr.aria-pressed]="result.helpful === true" (click)="feedback(result, true)">Útil</button>
+                      <button type="button" class="secondary" [disabled]="busy()" [attr.aria-pressed]="result.helpful === false" (click)="feedback(result, false)">Não útil</button>
+                    } @else {
+                      <p>Não foi possível responder a esta pergunta.</p>
+                    }
                     @if (result.sources.length) {
                       <h3>Fontes</h3>
                       <ol>
@@ -115,7 +142,6 @@ interface LibraryAnswer {
                   </div>
                 }
               </section>
-            }
           }
         } @else {
           <section aria-labelledby="login-title">
@@ -155,7 +181,9 @@ class App {
   protected readonly pendingFile = signal<string | null>(null);
   protected readonly indexing = signal<string | null>(null);
   protected readonly asking = signal(false);
-  protected readonly answer = signal<LibraryAnswer | null>(null);
+  protected readonly conversations = signal<Conversation[]>([]);
+  protected readonly activeConversation = signal<Conversation | null>(null);
+  protected readonly messages = signal<LibraryAnswer[]>([]);
   protected readonly registering = signal(false);
   protected readonly busy = signal(false);
   protected readonly message = signal('');
@@ -215,7 +243,8 @@ class App {
       const response = await this.request(`/api/libraries/${library.id}/documents`);
       this.documents.set(await response.json());
       this.selectedLibrary.set(library);
-      this.answer.set(null);
+      this.clearConversation();
+      this.conversations.set(await (await this.request(`/api/libraries/${library.id}/conversations`)).json());
     });
   }
 
@@ -258,20 +287,66 @@ class App {
     });
   }
 
-  protected async ask(event: Event, text: string): Promise<void> {
+  protected async createConversation(event: Event, title: string): Promise<void> {
     event.preventDefault();
     const library = this.selectedLibrary();
     if (!library) return;
+    const form = event.currentTarget as HTMLFormElement;
     await this.perform(async () => {
-      this.answer.set(null);
+      const created: Conversation = await (await this.request(`/api/libraries/${library.id}/conversations`, { title })).json();
+      this.conversations.update(items => [created, ...items]);
+      this.activeConversation.set(created);
+      this.messages.set([]);
+      form.reset();
+    });
+  }
+
+  protected async openConversation(conversation: Conversation): Promise<void> {
+    const library = this.selectedLibrary();
+    if (!library) return;
+    await this.perform(async () => {
+      this.messages.set(await (await this.request(`/api/libraries/${library.id}/conversations/${conversation.id}/messages`)).json());
+      this.activeConversation.set(conversation);
+    });
+  }
+
+  protected async ask(event: Event, text: string): Promise<void> {
+    event.preventDefault();
+    const library = this.selectedLibrary();
+    const conversation = this.activeConversation();
+    if (!library || !conversation) return;
+    const form = event.currentTarget as HTMLFormElement;
+    await this.perform(async () => {
       this.asking.set(true);
+      const path = `/api/libraries/${library.id}/conversations/${conversation.id}/messages`;
       try {
-        const response = await this.request(`/api/libraries/${library.id}/ask`, { text });
-        this.answer.set(await response.json());
+        const response = await this.request(path, { text });
+        const result: LibraryAnswer = await response.json();
+        this.messages.update(items => [...items, result]);
+        form.reset();
+      } catch (error) {
+        try { this.messages.set(await (await this.request(path)).json()); } catch { /* Keep the original request error. */ }
+        throw error;
       } finally {
         this.asking.set(false);
       }
     });
+  }
+
+  protected async feedback(result: LibraryAnswer, helpful: boolean): Promise<void> {
+    const library = this.selectedLibrary();
+    const conversation = this.activeConversation();
+    if (!library || !conversation) return;
+    await this.perform(async () => {
+      await this.request(`/api/libraries/${library.id}/conversations/${conversation.id}/messages/${result.id}/feedback`, { helpful });
+      this.messages.update(items => items.map(item => item.id === result.id ? { ...item, helpful } : item));
+    });
+  }
+
+  private clearConversation(): void {
+    this.conversations.set([]);
+    this.activeConversation.set(null);
+    this.messages.set([]);
   }
 
   private async refreshSession(): Promise<void> {
@@ -280,7 +355,7 @@ class App {
     this.libraries.set([]);
     this.selectedLibrary.set(null);
     this.documents.set([]);
-    this.answer.set(null);
+    this.clearConversation();
     this.session.set(session);
     if (session.email) {
       const libraries = await this.request('/api/libraries');
@@ -300,7 +375,7 @@ class App {
         this.libraries.set([]);
         this.selectedLibrary.set(null);
         this.documents.set([]);
-        this.answer.set(null);
+        this.clearConversation();
         this.message.set('Sua sessão expirou. Carregue a sessão para entrar novamente.');
       } else {
         this.message.set(error instanceof RequestError ? error.message : 'Falha ao conectar à API.');
