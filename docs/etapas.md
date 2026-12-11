@@ -21,3 +21,5 @@
 
 
 **E. Agente consultor em funcionamento inicial.** Conversas e mensagens persistidas por biblioteca, fontes, três perguntas recentes como contexto, auditoria por tentativa e feedback. O Angular permite criar, reabrir e consultar conversas. A validação de fidelidade com Ollama real e a avaliação de latência continuam pendentes.
+
+**F. Interface Angular aprimorada.** Espaço de trabalho responsivo com menu lateral, chat, fontes expansíveis, visualização do texto extraído, criação, renomeação e exclusão de bibliotecas e conversas, exclusão de documentos, confirmação de ações destrutivas e estados de processamento.

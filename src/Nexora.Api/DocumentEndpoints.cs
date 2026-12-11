@@ -19,6 +19,8 @@ internal static class DocumentEndpoints
     {
         var documents = libraries.MapGroup("/{libraryId:guid}/documents");
         documents.MapGet("/", ListAsync);
+        documents.MapGet("/{documentId:guid}", FindAsync);
+        documents.MapDelete("/{documentId:guid}", DeleteAsync).AddEndpointFilter(AccountEndpoints.ValidateAntiforgery);
         documents.MapPost("/", UploadAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             .AddEndpointFilter(AccountEndpoints.ValidateAntiforgery);
@@ -124,6 +126,27 @@ internal static class DocumentEndpoints
         return Results.Json(
             new DocumentResponse(document.Id, document.FileName, document.SizeInBytes, document.CreatedAt, false),
             statusCode: 201);
+    }
+
+    private static async Task<IResult> FindAsync(Guid libraryId, Guid documentId, ClaimsPrincipal user,
+        NexoraDbContext db, CancellationToken token)
+    {
+        if (!await OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        var document = await db.Documents.AsNoTracking().Where(d => d.Id == documentId && d.LibraryId == libraryId)
+            .Select(d => new { d.Id, d.FileName, d.Text, d.SizeInBytes, d.CreatedAt }).SingleOrDefaultAsync(token);
+        return document is null ? Results.NotFound() : Results.Ok(document);
+    }
+
+    private static async Task<IResult> DeleteAsync(Guid libraryId, Guid documentId, ClaimsPrincipal user,
+        NexoraDbContext db, CancellationToken token)
+    {
+        if (!await OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        var document = await db.Documents.SingleOrDefaultAsync(d => d.Id == documentId && d.LibraryId == libraryId, token);
+        if (document is null) return Results.NotFound();
+        db.DocumentIndexes.RemoveRange(await db.DocumentIndexes.Where(i => i.DocumentId == documentId).ToListAsync(token));
+        db.Documents.Remove(document);
+        await db.SaveChangesAsync(token);
+        return Results.NoContent();
     }
 
     internal static Task<bool> OwnsLibraryAsync(

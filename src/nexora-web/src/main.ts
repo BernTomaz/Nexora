@@ -33,143 +33,7 @@ interface LibraryAnswer {
 @Component({
   selector: 'nexora-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <main>
-      <h1>Nexora</h1>
-      <p aria-live="polite">{{ status() }}</p>
-      <button type="button" [disabled]="checking()" (click)="checkReadiness()">Verificar conexão</button>
-
-      @if (session(); as activeSession) {
-        @if (activeSession.email) {
-          <section aria-labelledby="libraries-title">
-            <header>
-              <div>
-                <h2 id="libraries-title">Minhas bibliotecas</h2>
-                <p>{{ activeSession.email }}</p>
-              </div>
-              <button type="button" [disabled]="busy()" (click)="logout()">Sair</button>
-            </header>
-            <form (submit)="createLibrary($event, libraryName.value)">
-              <label for="library-name">Nome da biblioteca</label>
-              <input #libraryName id="library-name" name="name" maxlength="120" required>
-              <button [disabled]="busy()">Criar biblioteca</button>
-            </form>
-            <ul>
-              @for (library of libraries(); track library.id) {
-                <li>
-                  <button type="button" class="library-link" [disabled]="busy()"
-                    [attr.aria-pressed]="selectedLibrary()?.id === library.id" (click)="openLibrary(library)">
-                    {{ library.name }}
-                  </button>
-                </li>
-              } @empty {
-                <li>Nenhuma biblioteca criada.</li>
-              }
-            </ul>
-          </section>
-          @if (selectedLibrary(); as library) {
-            <section aria-labelledby="documents-title">
-              <h2 id="documents-title">Documentos de {{ library.name }}</h2>
-              <form (submit)="uploadDocument($event, fileInput)">
-                <label for="document-file">TXT em UTF-8 ou PDF textual, até 1 MiB</label>
-                <input #fileInput id="document-file" type="file" accept=".txt,.pdf,text/plain,application/pdf" required>
-                <button [disabled]="busy()">Enviar arquivo</button>
-              </form>
-              <ul aria-live="polite">
-                @if (pendingFile(); as fileName) {
-                  <li>{{ fileName }} — Processando…</li>
-                }
-                @for (document of documents(); track document.id) {
-                  <li>
-                    {{ document.fileName }}
-                    @if (document.indexed) {
-                      <span> · Indexado</span>
-                    } @else {
-                      <button type="button" class="library-link" [disabled]="busy()"
-                        (click)="indexDocument(document)">
-                        {{ indexing() === document.id ? 'Indexando…' : 'Indexar para busca' }}
-                      </button>
-                    }
-                  </li>
-                } @empty {
-                  @if (!pendingFile()) { <li>Nenhum documento enviado.</li> }
-                }
-              </ul>
-            </section>
-              <section aria-labelledby="question-title">
-                <h2 id="question-title">Pergunte à biblioteca</h2>
-                <form (submit)="createConversation($event, title.value)">
-                  <label for="conversation-title">Nova conversa</label>
-                  <input #title id="conversation-title" maxlength="120" required placeholder="Título da conversa">
-                  <button [disabled]="busy()">Criar conversa</button>
-                </form>
-                <ul>
-                  @for (conversation of conversations(); track conversation.id) {
-                    <li><button type="button" class="library-link" [disabled]="busy()"
-                      [attr.aria-pressed]="activeConversation()?.id === conversation.id"
-                      (click)="openConversation(conversation)">{{ conversation.title }}</button></li>
-                  }
-                </ul>
-                @if (activeConversation() && hasIndexedDocuments()) {
-                <form (submit)="ask($event, question.value)">
-                  <label for="question">Sua pergunta</label>
-                  <input #question id="question" name="question" maxlength="1000" required>
-                  <button [disabled]="busy()">{{ asking() ? 'Buscando resposta…' : 'Perguntar' }}</button>
-                </form>
-                }
-                @for (result of messages(); track result.id) {
-                  <div aria-live="polite">
-                    <p><strong>Você:</strong> {{ result.question }}</p>
-                    @if (result.answer !== null) {
-                      <p class="library-answer">{{ result.answer }}</p>
-                      <p>Tempo: {{ result.execution.durationMilliseconds }} ms</p>
-                      <button type="button" class="secondary" [disabled]="busy()" [attr.aria-pressed]="result.helpful === true" (click)="feedback(result, true)">Útil</button>
-                      <button type="button" class="secondary" [disabled]="busy()" [attr.aria-pressed]="result.helpful === false" (click)="feedback(result, false)">Não útil</button>
-                    } @else {
-                      <p>Não foi possível responder a esta pergunta.</p>
-                    }
-                    @if (result.sources.length) {
-                      <h3>Fontes</h3>
-                      <ol>
-                        @for (source of result.sources; track source.documentId + ':' + source.chunk) {
-                          <li>
-                            <strong>{{ source.fileName }} @if (source.page) { · Página {{ source.page }} } · Trecho {{ source.chunk }}</strong>
-                            <blockquote>{{ source.excerpt }}</blockquote>
-                          </li>
-                        }
-                      </ol>
-                    }
-                  </div>
-                }
-              </section>
-          }
-        } @else {
-          <section aria-labelledby="login-title">
-            <h2 id="login-title">{{ registering() ? 'Criar conta' : 'Entrar' }}</h2>
-            <form (submit)="authenticate($event, email.value, password.value)">
-              <label for="email">E-mail</label>
-              <input #email id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
-              <label for="password">Senha</label>
-              <input #password id="password" name="password" type="password"
-                [attr.autocomplete]="registering() ? 'new-password' : 'current-password'"
-                [attr.minlength]="registering() ? 12 : null" maxlength="128" required>
-              <button [disabled]="busy()">{{ registering() ? 'Criar conta' : 'Entrar' }}</button>
-            </form>
-            @if (activeSession.canRegister) {
-              <button class="secondary" type="button" [disabled]="busy()" (click)="toggleRegistration()">
-                {{ registering() ? 'Voltar para entrar' : 'Criar uma conta' }}
-              </button>
-            }
-          </section>
-        }
-      } @else {
-        <button type="button" [disabled]="busy()" (click)="loadAccount()">Carregar sessão</button>
-      }
-      @if (message()) {
-        <p role="status">{{ message() }}</p>
-      }
-    </main>
-  `,
+  templateUrl: './app.html',
 })
 class App {
   protected readonly status = signal('Verificando a conexão…');
@@ -178,6 +42,7 @@ class App {
   protected readonly libraries = signal<Library[]>([]);
   protected readonly selectedLibrary = signal<Library | null>(null);
   protected readonly documents = signal<LibraryDocument[]>([]);
+  protected readonly preview = signal<{ id: string; fileName: string; text: string } | null>(null);
   protected readonly pendingFile = signal<string | null>(null);
   protected readonly indexing = signal<string | null>(null);
   protected readonly asking = signal(false);
@@ -242,6 +107,7 @@ class App {
     await this.perform(async () => {
       const response = await this.request(`/api/libraries/${library.id}/documents`);
       this.documents.set(await response.json());
+      this.preview.set(null);
       this.selectedLibrary.set(library);
       this.clearConversation();
       this.conversations.set(await (await this.request(`/api/libraries/${library.id}/conversations`)).json());
@@ -343,6 +209,74 @@ class App {
     });
   }
 
+  protected async renameLibrary(library: Library): Promise<void> {
+    if (this.busy()) return;
+    const name = window.prompt('Novo nome da biblioteca', library.name)?.trim();
+    if (!name || name === library.name) return;
+    await this.perform(async () => {
+      const updated: Library = await (await this.request(`/api/libraries/${library.id}`, { name }, 'PUT')).json();
+      this.libraries.update(items => items.map(item => item.id === updated.id ? updated : item));
+      if (this.selectedLibrary()?.id === updated.id) this.selectedLibrary.set(updated);
+    });
+  }
+
+  protected async deleteLibrary(library: Library): Promise<void> {
+    if (this.busy() || !window.confirm(`Excluir "${library.name}" e todos os documentos, conversas e registros de auditoria? Esta ação é permanente.`)) return;
+    await this.perform(async () => {
+      await this.request(`/api/libraries/${library.id}`, undefined, 'DELETE');
+      this.libraries.update(items => items.filter(item => item.id !== library.id));
+      if (this.selectedLibrary()?.id === library.id) {
+        this.selectedLibrary.set(null);
+        this.documents.set([]);
+        this.preview.set(null);
+        this.clearConversation();
+      }
+    });
+  }
+
+  protected async viewDocument(document: LibraryDocument): Promise<void> {
+    const library = this.selectedLibrary();
+    if (!library) return;
+    await this.perform(async () => {
+      this.preview.set(await (await this.request(`/api/libraries/${library.id}/documents/${document.id}`)).json());
+    });
+  }
+
+  protected async deleteDocument(document: LibraryDocument): Promise<void> {
+    const library = this.selectedLibrary();
+    if (!library || this.busy() || !window.confirm(`Excluir "${document.fileName}" do acervo e da busca? Respostas anteriores e suas citações permanecem no histórico.`)) return;
+    await this.perform(async () => {
+      await this.request(`/api/libraries/${library.id}/documents/${document.id}`, undefined, 'DELETE');
+      this.documents.update(items => items.filter(item => item.id !== document.id));
+      if (this.preview()?.id === document.id) this.preview.set(null);
+    });
+  }
+
+  protected async renameConversation(conversation: Conversation): Promise<void> {
+    const library = this.selectedLibrary();
+    if (!library || this.busy()) return;
+    const title = window.prompt('Novo título da conversa', conversation.title)?.trim();
+    if (!title || title === conversation.title) return;
+    await this.perform(async () => {
+      const updated: Conversation = await (await this.request(`/api/libraries/${library.id}/conversations/${conversation.id}`, { title }, 'PUT')).json();
+      this.conversations.update(items => items.map(item => item.id === updated.id ? updated : item));
+      if (this.activeConversation()?.id === updated.id) this.activeConversation.set(updated);
+    });
+  }
+
+  protected async deleteConversation(conversation: Conversation): Promise<void> {
+    const library = this.selectedLibrary();
+    if (!library || this.busy() || !window.confirm(`Excluir "${conversation.title}" e todo seu histórico, incluindo a auditoria? Esta ação é permanente.`)) return;
+    await this.perform(async () => {
+      await this.request(`/api/libraries/${library.id}/conversations/${conversation.id}`, undefined, 'DELETE');
+      this.conversations.update(items => items.filter(item => item.id !== conversation.id));
+      if (this.activeConversation()?.id === conversation.id) {
+        this.activeConversation.set(null);
+        this.messages.set([]);
+      }
+    });
+  }
+
   private clearConversation(): void {
     this.conversations.set([]);
     this.activeConversation.set(null);
@@ -355,6 +289,7 @@ class App {
     this.libraries.set([]);
     this.selectedLibrary.set(null);
     this.documents.set([]);
+      this.preview.set(null);
     this.clearConversation();
     this.session.set(session);
     if (session.email) {
@@ -375,6 +310,7 @@ class App {
         this.libraries.set([]);
         this.selectedLibrary.set(null);
         this.documents.set([]);
+      this.preview.set(null);
         this.clearConversation();
         this.message.set('Sua sessão expirou. Carregue a sessão para entrar novamente.');
       } else {
@@ -385,14 +321,14 @@ class App {
     }
   }
 
-  private async request(path: string, body?: object): Promise<Response> {
+  private async request(path: string, body?: object, method = body === undefined ? 'GET' : 'POST'): Promise<Response> {
     const multipart = body instanceof FormData;
     const headers = new Headers({ 'X-CSRF-TOKEN': this.session()?.csrfToken ?? '' });
     if (!multipart) headers.set('Content-Type', 'application/json');
-    const response = await fetch(path, body === undefined ? {} : {
-      method: 'POST',
+    const response = await fetch(path, method === 'GET' ? {} : {
+      method,
       headers,
-      body: multipart ? body : JSON.stringify(body),
+      body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
     });
     if (response.ok) return response;
     const problem = await response.json().catch(() => null);

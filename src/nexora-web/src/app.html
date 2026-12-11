@@ -1,0 +1,147 @@
+@if (session(); as activeSession) {
+  @if (activeSession.email) {
+    <div class="workspace">
+      <aside class="sidebar" aria-label="Navegação do acervo">
+        <a class="brand" href="/"><span class="brand-mark">N</span><span>Nexora<small>Seu conhecimento, conectado.</small></span></a>
+        <div class="side-section">
+          <h2>Bibliotecas</h2>
+          <form class="compact-form" (submit)="createLibrary($event, libraryName.value)">
+            <label class="sr-only" for="library-name">Nome da biblioteca</label>
+            <input #libraryName id="library-name" maxlength="120" placeholder="Nova biblioteca" required>
+            <button [disabled]="busy()" aria-label="Criar biblioteca" title="Criar biblioteca">+</button>
+          </form>
+          <nav aria-label="Bibliotecas">
+            @for (library of libraries(); track library.id) {
+              <div class="nav-item">
+                <button class="nav-link" [disabled]="busy()" [attr.aria-pressed]="selectedLibrary()?.id === library.id" (click)="openLibrary(library)">{{ library.name }}</button>
+                <button class="icon-action" type="button" [disabled]="busy()" (click)="renameLibrary(library)" aria-label="Renomear biblioteca" title="Renomear">✎</button>
+                <button class="icon-action danger" type="button" [disabled]="busy()" (click)="deleteLibrary(library)" aria-label="Excluir biblioteca" title="Excluir">×</button>
+              </div>
+            } @empty { <p class="muted">Crie sua primeira biblioteca.</p> }
+          </nav>
+        </div>
+        @if (selectedLibrary()) {
+          <div class="side-section">
+            <h2>Conversas</h2>
+            <form class="compact-form" (submit)="createConversation($event, title.value)">
+              <label class="sr-only" for="conversation-title">Título da conversa</label>
+              <input #title id="conversation-title" maxlength="120" placeholder="Nova conversa" required>
+              <button [disabled]="busy()" aria-label="Criar conversa" title="Criar conversa">+</button>
+            </form>
+            <nav aria-label="Conversas">
+              @for (conversation of conversations(); track conversation.id) {
+                <div class="nav-item">
+                  <button class="nav-link" [disabled]="busy()" [attr.aria-pressed]="activeConversation()?.id === conversation.id" (click)="openConversation(conversation)">{{ conversation.title }}</button>
+                  <button class="icon-action" [disabled]="busy()" (click)="renameConversation(conversation)" aria-label="Renomear conversa" title="Renomear">✎</button>
+                  <button class="icon-action danger" [disabled]="busy()" (click)="deleteConversation(conversation)" aria-label="Excluir conversa" title="Excluir">×</button>
+                </div>
+              } @empty { <p class="muted">Nenhuma conversa nesta biblioteca.</p> }
+            </nav>
+          </div>
+        }
+        <div class="account">
+          <span class="avatar">{{ activeSession.email.charAt(0).toUpperCase() }}</span>
+          <span class="account-email">{{ activeSession.email }}</span>
+          <button class="quiet" [disabled]="busy()" (click)="logout()">Sair</button>
+        </div>
+      </aside>
+      <main class="main-panel">
+        <header class="topbar">
+          <div><span class="eyebrow">ESPAÇO DE TRABALHO</span><h1>{{ selectedLibrary()?.name ?? 'Visão geral' }}</h1></div>
+          <button class="health" [disabled]="checking()" (click)="checkReadiness()"><span class="status-dot" [class.online]="status() === 'API e banco disponíveis.'"></span>{{ status() }}</button>
+        </header>
+        @if (message()) { <p class="notice" role="status">{{ message() }}</p> }
+        @if (selectedLibrary()) {
+          <div class="content-grid">
+            <section class="chat-panel" aria-label="Conversa">
+              <header class="panel-heading">
+                <div><span class="eyebrow">CONSULTOR IA</span><h2>{{ activeConversation()?.title ?? 'Inicie uma conversa' }}</h2></div>
+                <span class="tag">RAG local</span>
+              </header>
+              <div class="transcript" aria-live="polite" aria-busy="{{ asking() }}">
+                @if (!activeConversation()) {
+                  <div class="empty-state"><div class="emblem">N</div><h2>Explore seu conhecimento.</h2><p>Crie uma conversa na barra lateral para fazer perguntas sobre os documentos desta biblioteca.</p></div>
+                } @else if (!messages().length && !asking()) {
+                  <div class="empty-state"><div class="emblem">✦</div><h2>Como posso ajudar?</h2><p>Faça uma pergunta em linguagem natural. As respostas serão acompanhadas de fontes.</p></div>
+                }
+                @for (result of messages(); track result.id) {
+                  <article class="turn">
+                    <div class="user-message"><span>Você</span><p>{{ result.question }}</p></div>
+                    <div class="assistant-message"><span class="answer-label"><span class="mini-mark">N</span> Nexora</span>
+                      @if (result.answer !== null) {
+                        <p class="library-answer">{{ result.answer }}</p>
+                        <div class="answer-actions">
+                          <small>{{ result.execution.durationMilliseconds }} ms</small>
+                          <button class="quiet" [disabled]="busy()" [attr.aria-pressed]="result.helpful === true" (click)="feedback(result, true)">Útil</button>
+                          <button class="quiet" [disabled]="busy()" [attr.aria-pressed]="result.helpful === false" (click)="feedback(result, false)">Não útil</button>
+                        </div>
+                      } @else { <p class="muted">Não foi possível responder a esta pergunta.</p> }
+                      @if (result.sources.length) {
+                        <details class="sources"><summary>{{ result.sources.length }} fonte(s) consultada(s)</summary>
+                          @for (source of result.sources; track source.documentId + ':' + source.chunk) {
+                            <div class="source"><strong>{{ source.fileName }} @if (source.page) { · Página {{ source.page }} } · Trecho {{ source.chunk }}</strong><blockquote>{{ source.excerpt }}</blockquote></div>
+                          }
+                        </details>
+                      }
+                    </div>
+                  </article>
+                }
+                @if (asking()) { <div class="pending"><span class="spinner"></span> Consultando documentos e preparando a resposta...</div> }
+              </div>
+              @if (activeConversation()) {
+                <form class="composer" (submit)="ask($event, question.value)">
+                  <label for="question">Sua pergunta</label>
+                  <textarea #question id="question" rows="3" maxlength="1000" required placeholder="Pergunte sobre os seus documentos..." [disabled]="busy() || !hasIndexedDocuments()"></textarea>
+                  <div class="composer-footer"><small>{{ hasIndexedDocuments() ? 'Respostas baseadas no seu acervo' : 'Indexe pelo menos um documento para perguntar.' }}</small><button [disabled]="busy() || !hasIndexedDocuments()">Perguntar ↗</button></div>
+                </form>
+              }
+            </section>
+            <aside class="documents-panel" aria-label="Documentos">
+              <header class="panel-heading"><div><span class="eyebrow">ACERVO</span><h2>Documentos</h2></div><span class="tag">{{ documents().length }}</span></header>
+              <form class="upload" (submit)="uploadDocument($event, fileInput)">
+                <label for="document-file">Adicionar arquivo</label>
+                <input #fileInput id="document-file" type="file" accept=".txt,.pdf,text/plain,application/pdf" required [disabled]="busy()">
+                <small>TXT UTF-8 ou PDF textual · até 1 MiB</small>
+                <button [disabled]="busy()">Enviar arquivo</button>
+              </form>
+              @if (pendingFile(); as fileName) { <p class="pending"><span class="spinner"></span> {{ fileName }}</p> }
+              @for (document of documents(); track document.id) {
+                <div class="document-card">
+                  <div class="document-title"><span class="document-icon">▤</span><strong>{{ document.fileName }}</strong></div>
+                  <span class="tag" [class.indexed]="document.indexed">{{ document.indexed ? 'Indexado' : 'Aguardando índice' }}</span>
+                  <div class="document-actions">
+                    <button class="quiet" [disabled]="busy()" (click)="viewDocument(document)">Ver texto</button>
+                    @if (!document.indexed) { <button class="quiet" [disabled]="busy()" (click)="indexDocument(document)">{{ indexing() === document.id ? 'Indexando...' : 'Indexar' }}</button> }
+                    <button class="quiet danger" [disabled]="busy()" (click)="deleteDocument(document)">Excluir</button>
+                  </div>
+                </div>
+              } @empty { <p class="muted">Nenhum documento nesta biblioteca.</p> }
+              @if (preview(); as doc) {
+                <section class="preview"><header><strong>{{ doc.fileName }}</strong><button class="quiet" (click)="preview.set(null)">Fechar</button></header><pre>{{ doc.text }}</pre></section>
+              }
+            </aside>
+          </div>
+        } @else {
+          <section class="welcome empty-state"><div class="emblem">N</div><span class="eyebrow">SEU ESPAÇO DE CONHECIMENTO</span><h2>Olá, boas-vindas ao Nexora.</h2><p>Selecione ou crie uma biblioteca para organizar seus documentos e iniciar uma conversa com o consultor de IA.</p></section>
+        }
+      </main>
+    </div>
+  } @else {
+    <main class="auth-page">
+      <div class="auth-brand"><span class="brand-mark">N</span><h1>Nexora</h1><p>Seu conhecimento, conectado.</p></div>
+      <section class="auth-card">
+        <h2>{{ registering() ? 'Criar conta' : 'Entrar' }}</h2>
+        <form (submit)="authenticate($event, email.value, password.value)">
+          <label for="email">E-mail</label><input #email id="email" type="email" autocomplete="username" maxlength="254" required>
+          <label for="password">Senha</label><input #password id="password" type="password" [attr.autocomplete]="registering() ? 'new-password' : 'current-password'" [attr.minlength]="registering() ? 12 : null" maxlength="128" required>
+          <button [disabled]="busy()">{{ registering() ? 'Criar conta' : 'Entrar' }}</button>
+        </form>
+        @if (activeSession.canRegister) { <button class="quiet" [disabled]="busy()" (click)="toggleRegistration()">{{ registering() ? 'Voltar para entrar' : 'Criar uma conta' }}</button> }
+        @if (message()) { <p class="notice" role="status">{{ message() }}</p> }
+      </section>
+      <button class="health" [disabled]="checking()" (click)="checkReadiness()">{{ status() }}</button>
+    </main>
+  }
+} @else {
+  <main class="auth-page"><div class="auth-brand"><span class="brand-mark">N</span><h1>Nexora</h1></div><p>{{ status() }}</p><button [disabled]="busy()" (click)="loadAccount()">Carregar sessão</button>@if (message()) { <p role="status">{{ message() }}</p> }</main>
+}

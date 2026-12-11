@@ -115,6 +115,12 @@ As mensagens, fontes e feedback ficam em `nexora.Messages`; a sessão fica em `n
 
 A API mantém o endpoint anterior de perguntas avulsas para compatibilidade. O fluxo de conversas registra falhas do provedor, mas não garante registro de pedidos cancelados pelo cliente.
 
+## Gerenciar o espaço de trabalho
+
+O menu lateral organiza bibliotecas e conversas; a área central exibe o chat e o painel Acervo permite visualizar o texto extraído, indexar e excluir documentos. As fontes de cada resposta ficam em painéis expansíveis.
+
+Bibliotecas e conversas podem ser renomeadas. Para excluir, confirme o aviso da interface: excluir uma biblioteca remove seu acervo, conversas e auditoria; excluir uma conversa remove mensagens e auditoria; excluir um documento remove seu texto e índice, mas preserva as respostas e citações já gravadas no histórico. Nenhuma dessas operações exige uma nova migração.
+
 ## Testar o chat local
 
 Com o Ollama em execução e a API iniciada com o perfil de desenvolvimento, baixe o modelo inicial e envie uma pergunta:

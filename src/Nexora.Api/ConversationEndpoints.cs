@@ -23,6 +23,8 @@ internal static class ConversationEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(8 * 1024))
             .AddEndpointFilter(AccountEndpoints.ValidateAntiforgery);
         writes.MapPost("/", CreateAsync);
+        writes.MapPut("/{conversationId:guid}", RenameAsync);
+        writes.MapDelete("/{conversationId:guid}", DeleteAsync);
         writes.MapPost("/{conversationId:guid}/messages", AskAsync)
             .AddEndpointFilter(LibrarySearchEndpoints.HandleProviderFailure);
         writes.MapPost("/{conversationId:guid}/messages/{messageId:guid}/feedback", FeedbackAsync);
@@ -46,6 +48,33 @@ internal static class ConversationEndpoints
         db.Conversations.Add(conversation);
         await db.SaveChangesAsync(token);
         return Results.Json(conversation, statusCode: 201);
+    }
+
+    private static async Task<IResult> RenameAsync(Guid libraryId, Guid conversationId, CreateConversation request,
+        ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
+    {
+        if (!await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        var conversation = await db.Conversations.SingleOrDefaultAsync(c => c.Id == conversationId && c.LibraryId == libraryId, token);
+        if (conversation is null) return Results.NotFound();
+        var title = request.Title?.Trim();
+        if (string.IsNullOrWhiteSpace(title) || title.Length > 120) return Results.BadRequest();
+        conversation.Title = title;
+        await db.SaveChangesAsync(token);
+        return Results.Ok(conversation);
+    }
+
+    private static async Task<IResult> DeleteAsync(Guid libraryId, Guid conversationId, ClaimsPrincipal user,
+        NexoraDbContext db, CancellationToken token)
+    {
+        if (!await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        var conversation = await db.Conversations.SingleOrDefaultAsync(c => c.Id == conversationId && c.LibraryId == libraryId, token);
+        if (conversation is null) return Results.NotFound();
+        var messages = db.Messages.Where(m => m.ConversationId == conversationId);
+        db.AgentExecutions.RemoveRange(await db.AgentExecutions.Where(e => messages.Any(m => m.Id == e.MessageId)).ToListAsync(token));
+        db.Messages.RemoveRange(await messages.ToListAsync(token));
+        db.Conversations.Remove(conversation);
+        await db.SaveChangesAsync(token);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> HistoryAsync(Guid libraryId, Guid conversationId, ClaimsPrincipal user,
