@@ -1,19 +1,11 @@
 # Nexora
 
-Plataforma web para organizar documentos e consultar seu conteúdo com IA local. O Nexora recupera trechos da biblioteca selecionada e usa essas evidências para responder com referências verificáveis.
+Aplicação para organizar documentos em bibliotecas e consultá-los com IA local. As respostas incluem trechos do acervo como fontes e ficam salvas no histórico da conversa.
 
-**Status:** fundação validada localmente, chat de desenvolvimento testado com Ollama real e fluxo de login, bibliotecas e upload de TXT implementado.
+## Rodar localmente
 
-## O que o MVP deve entregar
+Instale o SDK .NET 10, Node.js 22.12+ da série 22, PowerShell 7 e Ollama. Use um SQL Server existente ou Docker Compose.
 
-- Login e gerenciamento de bibliotecas.
-- Envio e processamento de PDF textual e TXT, com acompanhamento de status.
-- Chat vinculado à biblioteca, com fontes por documento e página quando disponível.
-- Histórico, auditoria básica e feedback sobre respostas.
-
-## Executar a fundação localmente
-
-Pré-requisitos incluem SDK .NET 10, Node.js 22.12+ da série 22, npm e PowerShell 7. Use uma instância SQL Server existente ou o Docker Compose.
 
 ### Escolher o SQL Server
 
@@ -65,7 +57,7 @@ Em outro terminal, na raiz do repositório:
 
 ```powershell
 Set-Location src/nexora-web
-npm install
+npm ci
 npm start
 ```
 
@@ -74,79 +66,44 @@ O proxy em `src/nexora-web/proxy.conf.json` aponta as rotas `/health/**` e `/api
 - [Interface Angular](http://localhost:4200) mostra o status retornado pela API.
 - [Liveness](http://localhost:5080/health/live) verifica se a API está respondendo.
 - [Readiness](http://localhost:5080/health/ready) verifica se a API consegue se conectar ao banco Nexora.
-- A primeira migração cria o schema `nexora`. A migração `AccountsAndLibraries` cria `nexora.Users` e `nexora.Libraries`. Confira as migrações aplicadas em `dbo.__EFMigrationsHistory`.
 
 Para parar o banco mantendo o volume, execute `docker compose down`.
 
-## Testar login e bibliotecas
+## Usar o Nexora
 
-Depois de aplicar as migrações, abra o Angular e use **Criar uma conta**. A API habilita esse cadastro em `Development`. Use uma senha de 12 a 128 caracteres, entre e crie uma biblioteca. Saia, entre com outra conta e confira que a nova sessão tem a própria lista de bibliotecas. A API responde `404` ao consultar por ID uma biblioteca que pertence a outra conta.
-
-O login usa cookie de sessão HTTP-only. O Angular obtém o token antifalsificação em `GET /api/auth/session` e envia o cabeçalho `X-CSRF-TOKEN` nas operações que alteram estado. O provisionamento de contas para produção fica para uma etapa posterior.
-
-## Enviar documentos
-
-Aplique as migrações para criar `nexora.Documents`. Entre na aplicação, selecione uma biblioteca e envie um arquivo `.txt` em UTF-8 de até 1 MiB. A interface exibe **Processando…** durante o envio e **Processado** depois que o texto extraído é salvo no SQL Server. Arquivos inválidos são rejeitados com uma mensagem.
-
-O upload também aceita PDF textual de até 1 MiB e 100 páginas. A extração preserva as páginas para a citação, e um PDF sem texto extraível recebe uma mensagem sobre OCR. A extração ocorre durante o upload.
-
-## Perguntar sobre documentos da biblioteca
-
-Com o Ollama em execução, baixe os modelos:
+Com o Ollama em execução, baixe os modelos padrão.
 
 ```powershell
 ollama pull embeddinggemma
 ollama pull qwen2.5:1.5b
 ```
 
-1. Aplique a migração `DocumentSearchIndex` usando o comando de atualização do banco acima e reinicie a API.
-2. Entre no Angular, abra uma biblioteca e clique em **Indexar para busca** em um TXT ou PDF. O mesmo fluxo funciona para TXTs que já estavam no banco.
-3. Em **Pergunte à biblioteca**, crie uma conversa e envie uma pergunta sobre o documento. A API cita o trecho e a página original em PDFs ou informa que a evidência é insuficiente.
+1. Crie uma conta no ambiente de desenvolvimento, entre e crie uma biblioteca.
+2. Envie um TXT em UTF-8 ou PDF textual de até 1 MiB e clique em **Indexar**. PDFs aceitam até 100 páginas. Arquivos digitalizados dependem de OCR.
+3. Crie uma conversa, envie uma pergunta e abra as fontes para conferir o documento e a página, quando disponível.
+4. Reabra a conversa pelo menu lateral para consultar o histórico e avaliar as respostas.
 
-O índice usa embeddings do Ollama e armazena os vetores no SQL Server. A API ordena os trechos por similaridade de cosseno em memória, uma abordagem inicial para bibliotecas pequenas. Configure o modelo de embeddings com `Ollama__EmbeddingModel`. Ao mudar o modelo, indexe novamente os documentos na interface. A indexação é acionada por documento e roda na própria requisição.
+O painel **Acervo** permite visualizar o texto extraído e excluir documentos. A exclusão retira o documento da busca e preserva as citações já salvas. Excluir uma conversa remove suas mensagens e auditoria. Excluir uma biblioteca remove também seus documentos, conversas e auditoria.
 
-O perfil de desenvolvimento do Visual Studio dá ao Ollama até 240 segundos por chamada para permitir o carregamento inicial dos modelos. Se iniciar a API com `--no-launch-profile`, defina `$env:Ollama__TimeoutSeconds = '240'` na mesma aba antes de executar `dotnet run`.
+## Diagnóstico e testes
 
-## Conversas, histórico e auditoria
-
-Aplique a migração `ConversationsAndAudit` antes de iniciar a API. Na biblioteca, crie uma conversa, faça uma pergunta e depois uma pergunta complementar. Selecione outra conversa ou reabra a anterior para consultar o histórico e avaliar a resposta como útil ou não útil.
-
-As mensagens, fontes e feedback ficam em `nexora.Messages`; a sessão fica em `nexora.Conversations`. Cada tentativa válida registra modelo configurado, modelo de embeddings, duração, ferramenta e estado em `nexora.AgentExecutions`. O histórico usa as três últimas perguntas com fontes apenas como contexto, nunca como evidência. A resposta continua restrita aos documentos autorizados. A interface lista até 100 conversas e as 100 mensagens mais recentes por conversa.
-
-A API mantém o endpoint anterior de perguntas avulsas para compatibilidade. O fluxo de conversas registra falhas do provedor, mas não garante registro de pedidos cancelados pelo cliente.
-
-## Gerenciar o espaço de trabalho
-
-O menu lateral organiza bibliotecas e conversas; a área central exibe o chat e o painel Acervo permite visualizar o texto extraído, indexar e excluir documentos. As fontes de cada resposta ficam em painéis expansíveis.
-
-Bibliotecas e conversas podem ser renomeadas. Para excluir, confirme o aviso da interface: excluir uma biblioteca remove seu acervo, conversas e auditoria; excluir uma conversa remove mensagens e auditoria; excluir um documento remove seu texto e índice, mas preserva as respostas e citações já gravadas no histórico. Nenhuma dessas operações exige uma nova migração.
-
-## Testar o chat local
-
-Com o Ollama em execução e a API iniciada com o perfil de desenvolvimento, baixe o modelo inicial e envie uma pergunta:
+Com a API em `Development`, teste a conexão com o Ollama pela rota de diagnóstico.
 
 ```powershell
-ollama pull qwen2.5:1.5b
-Invoke-RestMethod http://localhost:5080/api/dev/chat -Method Post -ContentType 'application/json' -Body '{"prompt":"Responda em uma frase: o que é RAG?"}'
+Invoke-RestMethod http://localhost:5080/api/dev/chat -Method Post -ContentType 'application/json' -Body '{"prompt":"O que é RAG?"}'
 ```
 
-Configure outro endereço, modelo ou timeout com `Ollama__BaseUrl`, `Ollama__Model` e `Ollama__TimeoutSeconds`. Os padrões são `http://localhost:11434`, `qwen2.5:1.5b` e 60 segundos. A rota aceita até 2.000 caracteres e limita a geração a 256 tokens. O chat de desenvolvimento ainda não consulta documentos.
+Configure o provedor por `Ollama__BaseUrl`, `Ollama__Model`, `Ollama__EmbeddingModel` e `Ollama__TimeoutSeconds`. O timeout padrão é 60 segundos. Em caso de carregamento inicial lento, ajuste para 240 segundos. Ao trocar o modelo de embeddings, reindexe os documentos.
 
-Se o primeiro pedido retornar `504`, teste o modelo com `ollama run qwen2.5:1.5b "Responda com uma saudação."` e repita o POST com o modelo carregado.
-
-Execute `dotnet test Nexora.slnx` para verificar o fluxo de chat com respostas simuladas do Ollama, incluindo timeout e indisponibilidade.
+```powershell
+dotnet test Nexora.slnx
+npm --prefix src/nexora-web run build
+```
 
 ## Documentação
 
-| Página | Conteúdo |
-| --- | --- |
-| [Visão e escopo](docs/visao.md) | Objetivos, escopo e critérios de aceite |
-| [Arquitetura](docs/arquitetura.md) | Componentes, responsabilidades e modelo de domínio |
-| [Fluxos](docs/fluxos.md) | Ingestão, consulta RAG e agente consultor |
-| [Etapas](docs/etapas.md) | Roteiro da fundação à demonstração |
-| [Decisões](docs/decisoes.md) | Escolhas propostas e pontos a validar |
-| [Segurança e qualidade](docs/seguranca-e-qualidade.md) | Isolamento, testes e avaliação |
-| [Sobre](docs/sobre.md) | Descrição e tópicos do repositório |
-| [Guia do projeto](docs/wiki/Home.md) | Índice preparado para a Wiki do GitHub |
-
-Stack em uso: .NET 10, ASP.NET Core, Angular 21, SQL Server, EF Core, Ollama e Docker Compose.
+- [Visão e escopo](docs/visao.md)
+- [Arquitetura](docs/arquitetura.md) e [fluxos](docs/fluxos.md)
+- [Etapas](docs/etapas.md) e [decisões técnicas](docs/decisoes.md)
+- [Segurança e qualidade](docs/seguranca-e-qualidade.md)
+- [Índice da Wiki](docs/wiki/Home.md)

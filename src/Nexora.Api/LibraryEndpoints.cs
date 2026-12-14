@@ -26,8 +26,7 @@ internal static class LibraryEndpoints
 
     private static async Task<IResult> ListAsync(ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
     {
-        var ownerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var libraries = await db.Libraries.AsNoTracking().Where(library => library.OwnerId == ownerId)
+        var libraries = await OwnedLibraries(user, db).AsNoTracking()
             .OrderByDescending(library => library.CreatedAt).ThenBy(library => library.Id)
             .Select(library => new LibraryResponse(library.Id, library.Name, library.CreatedAt))
             .ToListAsync(token);
@@ -36,8 +35,7 @@ internal static class LibraryEndpoints
 
     private static async Task<IResult> FindAsync(Guid id, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
     {
-        var ownerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var library = await db.Libraries.AsNoTracking().Where(library => library.Id == id && library.OwnerId == ownerId)
+        var library = await OwnedLibraries(user, db).AsNoTracking().Where(library => library.Id == id)
             .Select(library => new LibraryResponse(library.Id, library.Name, library.CreatedAt))
             .SingleOrDefaultAsync(token);
         return library is null ? Results.NotFound() : Results.Ok(library);
@@ -52,7 +50,7 @@ internal static class LibraryEndpoints
             return Results.Problem(statusCode: 400, title: "Informe um nome de até 120 caracteres.");
         }
 
-        var library = new KnowledgeBase { Name = name, OwnerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!) };
+        var library = new KnowledgeBase { Name = name, OwnerId = OwnerId(user) };
         db.Libraries.Add(library);
         await db.SaveChangesAsync(token);
         return Results.CreatedAtRoute("GetLibrary", new { id = library.Id },
@@ -62,8 +60,7 @@ internal static class LibraryEndpoints
     private static async Task<IResult> RenameAsync(Guid id, CreateLibrary request, ClaimsPrincipal user,
         NexoraDbContext db, CancellationToken token)
     {
-        var ownerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var library = await db.Libraries.SingleOrDefaultAsync(l => l.Id == id && l.OwnerId == ownerId, token);
+        var library = await OwnedLibraries(user, db).SingleOrDefaultAsync(l => l.Id == id, token);
         if (library is null) return Results.NotFound();
         var name = request.Name?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 120) return Results.BadRequest();
@@ -74,22 +71,25 @@ internal static class LibraryEndpoints
 
     private static async Task<IResult> DeleteAsync(Guid id, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
     {
-        var ownerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var library = await db.Libraries.SingleOrDefaultAsync(l => l.Id == id && l.OwnerId == ownerId, token);
+        var library = await OwnedLibraries(user, db).SingleOrDefaultAsync(l => l.Id == id, token);
         if (library is null) return Results.NotFound();
-        // SQL Server cascades these relationships; explicit tracking also preserves the behavior in the in-memory test provider.
-        var documents = db.Documents.Where(d => d.LibraryId == id);
-        var conversations = db.Conversations.Where(c => c.LibraryId == id);
-        var messages = db.Messages.Where(m => conversations.Any(c => c.Id == m.ConversationId));
-        db.AgentExecutions.RemoveRange(await db.AgentExecutions.Where(e => messages.Any(m => m.Id == e.MessageId)).ToListAsync(token));
-        db.Messages.RemoveRange(await messages.ToListAsync(token));
-        db.Conversations.RemoveRange(await conversations.ToListAsync(token));
-        db.DocumentIndexes.RemoveRange(await db.DocumentIndexes.Where(i => documents.Any(d => d.Id == i.DocumentId)).ToListAsync(token));
-        db.Documents.RemoveRange(await documents.ToListAsync(token));
+        await LibraryDeletion.LoadDependentsAsync(db, db.Documents.Where(d => d.LibraryId == id), token);
+        await LibraryDeletion.LoadDependentsAsync(db, db.Conversations.Where(c => c.LibraryId == id), token);
         db.Libraries.Remove(library);
         await db.SaveChangesAsync(token);
         return Results.NoContent();
     }
+
+    internal static Task<bool> OwnsLibraryAsync(Guid id, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token) =>
+        OwnedLibraries(user, db).AnyAsync(library => library.Id == id, token);
+
+    private static IQueryable<KnowledgeBase> OwnedLibraries(ClaimsPrincipal user, NexoraDbContext db)
+    {
+        var ownerId = OwnerId(user);
+        return db.Libraries.Where(library => library.OwnerId == ownerId);
+    }
+
+    private static Guid OwnerId(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     private sealed record CreateLibrary(string? Name);
     private sealed record LibraryResponse(Guid Id, string Name, DateTimeOffset CreatedAt);

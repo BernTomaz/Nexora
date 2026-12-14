@@ -38,7 +38,7 @@ internal static class LibrarySearchEndpoints
         Guid libraryId, Guid documentId, ClaimsPrincipal user,
         NexoraDbContext db, OllamaEmbeddings embeddings, CancellationToken token)
     {
-        if (!await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token))
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token))
         {
             return Results.NotFound();
         }
@@ -84,7 +84,7 @@ internal static class LibrarySearchEndpoints
         Guid libraryId, Question request, ClaimsPrincipal user, NexoraDbContext db,
         OllamaEmbeddings embeddings, ILocalChat chat, CancellationToken token)
     {
-        if (!await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token))
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token))
         {
             return Results.NotFound();
         }

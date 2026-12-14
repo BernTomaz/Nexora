@@ -29,7 +29,7 @@ internal static class DocumentEndpoints
     private static async Task<IResult> ListAsync(
         Guid libraryId, ClaimsPrincipal user, NexoraDbContext db, OllamaEmbeddings embeddings, CancellationToken token)
     {
-        if (!await OwnsLibraryAsync(libraryId, user, db, token))
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token))
         {
             return Results.NotFound();
         }
@@ -45,7 +45,7 @@ internal static class DocumentEndpoints
     private static async Task<IResult> UploadAsync(
         Guid libraryId, HttpRequest request, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
     {
-        if (!await OwnsLibraryAsync(libraryId, user, db, token))
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token))
         {
             return Results.NotFound();
         }
@@ -131,7 +131,7 @@ internal static class DocumentEndpoints
     private static async Task<IResult> FindAsync(Guid libraryId, Guid documentId, ClaimsPrincipal user,
         NexoraDbContext db, CancellationToken token)
     {
-        if (!await OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
         var document = await db.Documents.AsNoTracking().Where(d => d.Id == documentId && d.LibraryId == libraryId)
             .Select(d => new { d.Id, d.FileName, d.Text, d.SizeInBytes, d.CreatedAt }).SingleOrDefaultAsync(token);
         return document is null ? Results.NotFound() : Results.Ok(document);
@@ -140,20 +140,13 @@ internal static class DocumentEndpoints
     private static async Task<IResult> DeleteAsync(Guid libraryId, Guid documentId, ClaimsPrincipal user,
         NexoraDbContext db, CancellationToken token)
     {
-        if (!await OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
         var document = await db.Documents.SingleOrDefaultAsync(d => d.Id == documentId && d.LibraryId == libraryId, token);
         if (document is null) return Results.NotFound();
-        db.DocumentIndexes.RemoveRange(await db.DocumentIndexes.Where(i => i.DocumentId == documentId).ToListAsync(token));
+        await LibraryDeletion.LoadDependentsAsync(db, db.Documents.Where(d => d.Id == document.Id), token);
         db.Documents.Remove(document);
         await db.SaveChangesAsync(token);
         return Results.NoContent();
-    }
-
-    internal static Task<bool> OwnsLibraryAsync(
-        Guid libraryId, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
-    {
-        var ownerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        return db.Libraries.AnyAsync(library => library.Id == libraryId && library.OwnerId == ownerId, token);
     }
 
     private static IResult InvalidFile(string title) => Results.Problem(statusCode: 400, title: title);

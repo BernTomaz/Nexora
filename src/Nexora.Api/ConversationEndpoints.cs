@@ -32,7 +32,7 @@ internal static class ConversationEndpoints
 
     private static async Task<IResult> ListAsync(Guid libraryId, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
     {
-        if (!await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
         return Results.Ok(await db.Conversations.AsNoTracking().Where(c => c.LibraryId == libraryId)
             .OrderByDescending(c => c.CreatedAt).ThenBy(c => c.Id).Take(100).ToListAsync(token));
     }
@@ -40,7 +40,7 @@ internal static class ConversationEndpoints
     private static async Task<IResult> CreateAsync(Guid libraryId, CreateConversation request, ClaimsPrincipal user,
         NexoraDbContext db, CancellationToken token)
     {
-        if (!await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
         var title = request.Title?.Trim();
         if (string.IsNullOrWhiteSpace(title) || title.Length > 120)
             return Results.Problem(statusCode: 400, title: "Informe um titulo de ate 120 caracteres.");
@@ -53,7 +53,7 @@ internal static class ConversationEndpoints
     private static async Task<IResult> RenameAsync(Guid libraryId, Guid conversationId, CreateConversation request,
         ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
     {
-        if (!await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
         var conversation = await db.Conversations.SingleOrDefaultAsync(c => c.Id == conversationId && c.LibraryId == libraryId, token);
         if (conversation is null) return Results.NotFound();
         var title = request.Title?.Trim();
@@ -66,12 +66,10 @@ internal static class ConversationEndpoints
     private static async Task<IResult> DeleteAsync(Guid libraryId, Guid conversationId, ClaimsPrincipal user,
         NexoraDbContext db, CancellationToken token)
     {
-        if (!await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
+        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
         var conversation = await db.Conversations.SingleOrDefaultAsync(c => c.Id == conversationId && c.LibraryId == libraryId, token);
         if (conversation is null) return Results.NotFound();
-        var messages = db.Messages.Where(m => m.ConversationId == conversationId);
-        db.AgentExecutions.RemoveRange(await db.AgentExecutions.Where(e => messages.Any(m => m.Id == e.MessageId)).ToListAsync(token));
-        db.Messages.RemoveRange(await messages.ToListAsync(token));
+        await LibraryDeletion.LoadDependentsAsync(db, db.Conversations.Where(c => c.Id == conversation.Id), token);
         db.Conversations.Remove(conversation);
         await db.SaveChangesAsync(token);
         return Results.NoContent();
@@ -157,7 +155,7 @@ internal static class ConversationEndpoints
 
     private static async Task<bool> OwnsConversationAsync(Guid libraryId, Guid conversationId,
         ClaimsPrincipal user, NexoraDbContext db, CancellationToken token) =>
-        await DocumentEndpoints.OwnsLibraryAsync(libraryId, user, db, token) &&
+        await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token) &&
         await db.Conversations.AnyAsync(c => c.Id == conversationId && c.LibraryId == libraryId, token);
 
     private static object ToResponse(Message message, AgentExecution execution) => new

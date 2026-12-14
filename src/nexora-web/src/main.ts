@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 
 interface Session {
@@ -15,7 +15,6 @@ interface Library {
 interface LibraryDocument {
   id: string;
   fileName: string;
-  status: 'processed';
   indexed: boolean;
 }
 
@@ -26,7 +25,7 @@ interface LibraryAnswer {
   question: string;
   answer: string | null;
   helpful: boolean | null;
-  execution: { status: string; durationMilliseconds: number };
+  execution: { durationMilliseconds: number };
   sources: { documentId: string; fileName: string; chunk: number; excerpt: string; page: number | null }[];
 }
 
@@ -42,6 +41,7 @@ class App {
   protected readonly libraries = signal<Library[]>([]);
   protected readonly selectedLibrary = signal<Library | null>(null);
   protected readonly documents = signal<LibraryDocument[]>([]);
+  protected readonly hasIndexedDocuments = computed(() => this.documents().some(document => document.indexed));
   protected readonly preview = signal<{ id: string; fileName: string; text: string } | null>(null);
   protected readonly pendingFile = signal<string | null>(null);
   protected readonly indexing = signal<string | null>(null);
@@ -135,10 +135,6 @@ class App {
     });
   }
 
-  protected hasIndexedDocuments(): boolean {
-    return this.documents().some(document => document.indexed);
-  }
-
   protected async indexDocument(document: LibraryDocument): Promise<void> {
     const library = this.selectedLibrary();
     if (!library) return;
@@ -226,10 +222,7 @@ class App {
       await this.request(`/api/libraries/${library.id}`, undefined, 'DELETE');
       this.libraries.update(items => items.filter(item => item.id !== library.id));
       if (this.selectedLibrary()?.id === library.id) {
-        this.selectedLibrary.set(null);
-        this.documents.set([]);
-        this.preview.set(null);
-        this.clearConversation();
+        this.clearLibrary();
       }
     });
   }
@@ -277,6 +270,13 @@ class App {
     });
   }
 
+  private clearLibrary(): void {
+    this.selectedLibrary.set(null);
+    this.documents.set([]);
+    this.preview.set(null);
+    this.clearConversation();
+  }
+
   private clearConversation(): void {
     this.conversations.set([]);
     this.activeConversation.set(null);
@@ -287,10 +287,7 @@ class App {
     const response = await this.request('/api/auth/session');
     const session: Session = await response.json();
     this.libraries.set([]);
-    this.selectedLibrary.set(null);
-    this.documents.set([]);
-      this.preview.set(null);
-    this.clearConversation();
+    this.clearLibrary();
     this.session.set(session);
     if (session.email) {
       const libraries = await this.request('/api/libraries');
@@ -308,10 +305,7 @@ class App {
       if (error instanceof RequestError && error.status === 401 && this.session()?.email) {
         this.session.set(null);
         this.libraries.set([]);
-        this.selectedLibrary.set(null);
-        this.documents.set([]);
-      this.preview.set(null);
-        this.clearConversation();
+        this.clearLibrary();
         this.message.set('Sua sessão expirou. Carregue a sessão para entrar novamente.');
       } else {
         this.message.set(error instanceof RequestError ? error.message : 'Falha ao conectar à API.');
