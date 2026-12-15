@@ -100,6 +100,16 @@ dotnet test Nexora.slnx
 npm --prefix src/nexora-web run build
 ```
 
+### Medir busca e geração localmente
+
+Com os dois modelos padrão baixados e o Ollama em execução:
+
+```powershell
+node scripts/benchmark-rag.mjs
+```
+
+O script usa acervos sintéticos de 8, 32 e 96 trechos. A saída JSON por linha registra tempo de embeddings, ranking por cosseno, geração e tempo total. Também verifica se a fonte esperada foi recuperada, se a resposta contém o fato esperado e se o modelo se abstém quando o dado está ausente. A opção `NEXORA_BENCH_OLLAMA` altera o endereço do Ollama. O ensaio mede os componentes em memória e exclui a API do Nexora, o SQL Server e o Angular.
+
 ## Documentação
 
 - [Visão e escopo](docs/visao.md)
