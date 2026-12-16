@@ -342,8 +342,10 @@ public sealed partial class AccountLibraryTests
                 {
                     factory.ChatRequests++;
                     Assert.Equal("/api/chat", request.RequestUri.AbsolutePath);
-                    Assert.Equal("json", payload.GetProperty("format").GetString());
-                    var prompt = payload.GetProperty("messages")[0].GetProperty("content").GetString()!;
+                    Assert.Equal("object", payload.GetProperty("format").GetProperty("type").GetString());
+                    Assert.Equal("system", payload.GetProperty("messages")[0].GetProperty("role").GetString());
+                    Assert.Equal("user", payload.GetProperty("messages")[1].GetProperty("role").GetString());
+                    var prompt = payload.GetProperty("messages")[1].GetProperty("content").GetString()!;
                     Assert.Contains("evidence", prompt);
                     const string answer = """{"answer":"Brasília.","sources":[1]}""";
                     content = JsonContent.Create(new { done = true, message = new { content = factory.ChatAnswer ?? answer } });

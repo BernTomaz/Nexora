@@ -159,7 +159,8 @@ public sealed partial class AccountLibraryTests
             using var invalid = await Post(client, path + "/ask", new { text = question }, csrf, token);
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         }
-        using var uploaded = await Upload(client, path + "/documents", "a.txt", Encoding.UTF8.GetBytes("Evidence"), csrf, token);
+        using var uploaded = await Upload(client, path + "/documents", "a.txt",
+            Encoding.UTF8.GetBytes("Evidence. No projeto fictício Cedro, a verba aprovada é de 720 reais."), csrf, token);
         var doc = await uploaded.Content.ReadFromJsonAsync<JsonElement>(token);
         using var indexed = await Post(client, path + $"/documents/{doc.GetProperty("id").GetGuid()}/index", new { }, csrf, token);
         Assert.Equal(HttpStatusCode.NoContent, indexed.StatusCode);
@@ -176,6 +177,17 @@ public sealed partial class AccountLibraryTests
         using var deduplicated = await Post(client, path + "/ask", new { text = "What is the evidence?" }, csrf, token);
         var final = await deduplicated.Content.ReadFromJsonAsync<JsonElement>(token);
         Assert.Single(final.GetProperty("sources").EnumerateArray());
+
+        factory.ChatAnswer = """{"answer":"Não há informações sobre o telefone nos trechos fornecidos.","sources":[1]}""";
+        using var refused = await Post(client, path + "/ask", new { text = "Qual é o telefone do projeto Cedro?" }, csrf, token);
+        var refusedAnswer = await refused.Content.ReadFromJsonAsync<JsonElement>(token);
+        Assert.Empty(refusedAnswer.GetProperty("sources").EnumerateArray());
+
+        factory.ChatAnswer = """{"answer":"SOL-162","sources":[1]}""";
+        using var budget = await Post(client, path + "/ask", new { text = "Qual é a verba aprovada para o projeto Cedro?" }, csrf, token);
+        var budgetAnswer = await budget.Content.ReadFromJsonAsync<JsonElement>(token);
+        Assert.Equal("720 reais", budgetAnswer.GetProperty("answer").GetString());
+        Assert.Single(budgetAnswer.GetProperty("sources").EnumerateArray());
     }
     [Fact]
     public async Task LongDocumentsPreserveUnicodeAndLimitSources()

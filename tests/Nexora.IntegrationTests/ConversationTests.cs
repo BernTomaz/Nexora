@@ -51,7 +51,7 @@ public sealed partial class AccountLibraryTests
                 Assert.Contains("And renewed?", input);
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { embeddings = new[] { new[] { 1, 0 } } }) };
             }
-            var prompt = payload.GetProperty("messages")[0].GetProperty("content").GetString()!;
+            var prompt = payload.GetProperty("messages")[1].GetProperty("content").GetString()!;
             Assert.Contains("When was the course approved?", prompt);
             Assert.Contains("And renewed?", prompt);
             Assert.Contains("evidence", prompt);
