@@ -1,8 +1,8 @@
 {
   "/health/**": {
-    "target": "http://localhost:5080"
+    "target": "http://localhost:5081"
   },
   "/api/**": {
-    "target": "http://localhost:5080"
+    "target": "http://localhost:5081"
   }
 }

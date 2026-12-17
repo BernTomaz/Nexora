@@ -40,7 +40,7 @@ Na aba em que você configurou a conexão, execute os comandos na ordem. Aguarde
 dotnet tool restore
 dotnet ef database update --project src/Nexora.Infrastructure --startup-project src/Nexora.Api
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
-dotnet run --project src/Nexora.Api --no-launch-profile --urls http://localhost:5080
+dotnet run --project src/Nexora.Api --no-launch-profile --urls http://localhost:5081
 ```
 
 Para iniciar pelo ▶ do Visual Studio, depois de configurar `ConnectionStrings__Nexora` no PowerShell conforme a opção de banco escolhida, salve a conexão nos User Secrets do projeto:
@@ -49,7 +49,7 @@ Para iniciar pelo ▶ do Visual Studio, depois de configurar `ConnectionStrings_
 dotnet user-secrets set 'ConnectionStrings:Nexora' "$env:ConnectionStrings__Nexora" --project src/Nexora.Api
 ```
 
-O perfil `Nexora.Api` carrega essa configuração em `Development` e usa HTTP na porta `5080` e HTTPS na `57829`. A conexão fica no perfil do usuário do Windows. Com a abertura do navegador habilitada, `"launchUrl": "health/ready"` abre a verificação do banco.
+O perfil `Nexora.Api` carrega essa configuração em `Development` e usa HTTP na porta `5081` e HTTPS na `57829`. A conexão fica no perfil do usuário do Windows. Com a abertura do navegador habilitada, `"launchUrl": "health/ready"` abre a verificação do banco.
 
 ### Iniciar o Angular
 
@@ -61,11 +61,11 @@ npm ci
 npm start
 ```
 
-O proxy em `src/nexora-web/proxy.conf.json` aponta as rotas `/health/**` e `/api/**` para a API na porta `5080`. O perfil do Visual Studio usa a mesma porta.
+O proxy em `src/nexora-web/proxy.conf.json` aponta as rotas `/health/**` e `/api/**` para a API na porta `5081`. O perfil do Visual Studio usa a mesma porta.
 
 - [Interface Angular](http://localhost:4200) mostra o status retornado pela API.
-- [Liveness](http://localhost:5080/health/live) verifica se a API está respondendo.
-- [Readiness](http://localhost:5080/health/ready) verifica se a API consegue se conectar ao banco Nexora.
+- [Liveness](http://localhost:5081/health/live) verifica se a API está respondendo.
+- [Readiness](http://localhost:5081/health/ready) verifica se a API consegue se conectar ao banco Nexora.
 
 Para parar o banco mantendo o volume, execute `docker compose down`.
 
@@ -90,7 +90,7 @@ O painel **Acervo** permite visualizar o texto extraído e excluir documentos. A
 Com a API em `Development`, teste a conexão com o Ollama pela rota de diagnóstico.
 
 ```powershell
-Invoke-RestMethod http://localhost:5080/api/dev/chat -Method Post -ContentType 'application/json' -Body '{"prompt":"O que é RAG?"}'
+Invoke-RestMethod http://localhost:5081/api/dev/chat -Method Post -ContentType 'application/json' -Body '{"prompt":"O que é RAG?"}'
 ```
 
 Configure o provedor por `Ollama__BaseUrl`, `Ollama__Model`, `Ollama__EmbeddingModel` e `Ollama__TimeoutSeconds`. O timeout padrão é 60 segundos. Em caso de carregamento inicial lento, ajuste para 240 segundos. Ao trocar o modelo de embeddings, reindexe os documentos.
@@ -109,6 +109,16 @@ node scripts/benchmark-rag.mjs
 ```
 
 O script usa acervos sintéticos de 8, 32 e 96 trechos. A saída JSON por linha registra tempo de embeddings, ranking por cosseno, geração e tempo total. Também verifica se a fonte esperada foi recuperada, se a resposta contém o fato esperado e se o modelo se abstém quando o dado está ausente. A opção `NEXORA_BENCH_OLLAMA` altera o endereço do Ollama. O ensaio mede os componentes em memória e exclui a API do Nexora, o SQL Server e o Angular.
+
+### Validar o RAG de ponta a ponta
+
+Com o Angular, a API em `Development`, o SQL Server e o Ollama ativos, execute na raiz do repositório:
+
+```powershell
+node scripts/validate-rag-e2e.mjs
+```
+
+O script usa o proxy do Angular na porta 4200. Ele cria uma conta e uma biblioteca sintéticas no banco configurado pela API, indexa quatro documentos e valida ausência de evidência, instruções no documento, fontes conflitantes e persistência do histórico. Use um banco de desenvolvimento. A conta e os dados de teste ficam registrados para inspeção. O teste percorre as rotas usadas pelo Angular, e a validação visual no navegador é separada.
 
 ## Documentação
 
