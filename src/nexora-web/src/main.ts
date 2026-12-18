@@ -105,12 +105,17 @@ class App {
 
   protected async openLibrary(library: Library): Promise<void> {
     await this.perform(async () => {
-      const response = await this.request(`/api/libraries/${library.id}/documents`);
-      this.documents.set(await response.json());
+      const path = `/api/libraries/${library.id}`;
+      const [documents, conversations] = await Promise.all([
+        this.request(`${path}/documents`).then(response => response.json()),
+        this.request(`${path}/conversations`).then(response => response.json()),
+      ]);
+
+      this.documents.set(documents);
+      this.conversations.set(conversations);
       this.preview.set(null);
       this.selectedLibrary.set(library);
-      this.clearConversation();
-      this.conversations.set(await (await this.request(`/api/libraries/${library.id}/conversations`)).json());
+      this.clearActiveConversation();
     });
   }
 
@@ -264,8 +269,7 @@ class App {
       await this.request(`/api/libraries/${library.id}/conversations/${conversation.id}`, undefined, 'DELETE');
       this.conversations.update(items => items.filter(item => item.id !== conversation.id));
       if (this.activeConversation()?.id === conversation.id) {
-        this.activeConversation.set(null);
-        this.messages.set([]);
+        this.clearActiveConversation();
       }
     });
   }
@@ -274,11 +278,11 @@ class App {
     this.selectedLibrary.set(null);
     this.documents.set([]);
     this.preview.set(null);
-    this.clearConversation();
+    this.conversations.set([]);
+    this.clearActiveConversation();
   }
 
-  private clearConversation(): void {
-    this.conversations.set([]);
+  private clearActiveConversation(): void {
     this.activeConversation.set(null);
     this.messages.set([]);
   }

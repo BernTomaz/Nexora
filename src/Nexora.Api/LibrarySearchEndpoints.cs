@@ -38,12 +38,7 @@ internal static class LibrarySearchEndpoints
         Guid libraryId, Guid documentId, ClaimsPrincipal user,
         NexoraDbContext db, OllamaEmbeddings embeddings, CancellationToken token)
     {
-        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token))
-        {
-            return Results.NotFound();
-        }
-
-        var document = await db.Documents.Where(document => document.Id == documentId && document.LibraryId == libraryId)
+        var document = await DocumentEndpoints.OwnedDocument(libraryId, documentId, user, db)
             .Select(document => new { document.Text, document.FileName }).SingleOrDefaultAsync(token);
         if (document is null)
         {

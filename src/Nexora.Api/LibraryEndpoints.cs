@@ -83,7 +83,7 @@ internal static class LibraryEndpoints
     internal static Task<bool> OwnsLibraryAsync(Guid id, ClaimsPrincipal user, NexoraDbContext db, CancellationToken token) =>
         OwnedLibraries(user, db).AnyAsync(library => library.Id == id, token);
 
-    private static IQueryable<KnowledgeBase> OwnedLibraries(ClaimsPrincipal user, NexoraDbContext db)
+    internal static IQueryable<KnowledgeBase> OwnedLibraries(ClaimsPrincipal user, NexoraDbContext db)
     {
         var ownerId = OwnerId(user);
         return db.Libraries.Where(library => library.OwnerId == ownerId);

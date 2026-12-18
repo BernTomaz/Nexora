@@ -131,8 +131,7 @@ internal static class DocumentEndpoints
     private static async Task<IResult> FindAsync(Guid libraryId, Guid documentId, ClaimsPrincipal user,
         NexoraDbContext db, CancellationToken token)
     {
-        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
-        var document = await db.Documents.AsNoTracking().Where(d => d.Id == documentId && d.LibraryId == libraryId)
+        var document = await OwnedDocument(libraryId, documentId, user, db).AsNoTracking()
             .Select(d => new { d.Id, d.FileName, d.Text, d.SizeInBytes, d.CreatedAt }).SingleOrDefaultAsync(token);
         return document is null ? Results.NotFound() : Results.Ok(document);
     }
@@ -140,13 +139,21 @@ internal static class DocumentEndpoints
     private static async Task<IResult> DeleteAsync(Guid libraryId, Guid documentId, ClaimsPrincipal user,
         NexoraDbContext db, CancellationToken token)
     {
-        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
-        var document = await db.Documents.SingleOrDefaultAsync(d => d.Id == documentId && d.LibraryId == libraryId, token);
+        var document = await OwnedDocument(libraryId, documentId, user, db).SingleOrDefaultAsync(token);
         if (document is null) return Results.NotFound();
         await LibraryDeletion.LoadDependentsAsync(db, db.Documents.Where(d => d.Id == document.Id), token);
         db.Documents.Remove(document);
         await db.SaveChangesAsync(token);
         return Results.NoContent();
+    }
+
+    internal static IQueryable<LibraryDocument> OwnedDocument(Guid libraryId, Guid documentId,
+        ClaimsPrincipal user, NexoraDbContext db)
+    {
+        var libraries = LibraryEndpoints.OwnedLibraries(user, db);
+        return db.Documents.Where(document =>
+            document.Id == documentId && document.LibraryId == libraryId &&
+            libraries.Any(library => library.Id == document.LibraryId));
     }
 
     private static IResult InvalidFile(string title) => Results.Problem(statusCode: 400, title: title);

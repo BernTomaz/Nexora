@@ -53,8 +53,7 @@ internal static class ConversationEndpoints
     private static async Task<IResult> RenameAsync(Guid libraryId, Guid conversationId, CreateConversation request,
         ClaimsPrincipal user, NexoraDbContext db, CancellationToken token)
     {
-        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
-        var conversation = await db.Conversations.SingleOrDefaultAsync(c => c.Id == conversationId && c.LibraryId == libraryId, token);
+        var conversation = await OwnedConversation(libraryId, conversationId, user, db).SingleOrDefaultAsync(token);
         if (conversation is null) return Results.NotFound();
         var title = request.Title?.Trim();
         if (string.IsNullOrWhiteSpace(title) || title.Length > 120) return Results.BadRequest();
@@ -66,8 +65,7 @@ internal static class ConversationEndpoints
     private static async Task<IResult> DeleteAsync(Guid libraryId, Guid conversationId, ClaimsPrincipal user,
         NexoraDbContext db, CancellationToken token)
     {
-        if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
-        var conversation = await db.Conversations.SingleOrDefaultAsync(c => c.Id == conversationId && c.LibraryId == libraryId, token);
+        var conversation = await OwnedConversation(libraryId, conversationId, user, db).SingleOrDefaultAsync(token);
         if (conversation is null) return Results.NotFound();
         await LibraryDeletion.LoadDependentsAsync(db, db.Conversations.Where(c => c.Id == conversation.Id), token);
         db.Conversations.Remove(conversation);
@@ -153,10 +151,18 @@ internal static class ConversationEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<bool> OwnsConversationAsync(Guid libraryId, Guid conversationId,
+    private static Task<bool> OwnsConversationAsync(Guid libraryId, Guid conversationId,
         ClaimsPrincipal user, NexoraDbContext db, CancellationToken token) =>
-        await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token) &&
-        await db.Conversations.AnyAsync(c => c.Id == conversationId && c.LibraryId == libraryId, token);
+        OwnedConversation(libraryId, conversationId, user, db).AnyAsync(token);
+
+    private static IQueryable<Conversation> OwnedConversation(Guid libraryId, Guid conversationId,
+        ClaimsPrincipal user, NexoraDbContext db)
+    {
+        var libraries = LibraryEndpoints.OwnedLibraries(user, db);
+        return db.Conversations.Where(conversation =>
+            conversation.Id == conversationId && conversation.LibraryId == libraryId &&
+            libraries.Any(library => library.Id == conversation.LibraryId));
+    }
 
     private static object ToResponse(Message message, AgentExecution execution) => new
     {
