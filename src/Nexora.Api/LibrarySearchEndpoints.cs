@@ -94,8 +94,9 @@ internal static class LibrarySearchEndpoints
     }
 
     internal static async Task<IResult> AnswerAsync(Guid libraryId, string question, string[] history,
-        NexoraDbContext db, OllamaEmbeddings embeddings, ILocalChat chat, CancellationToken token)
+        NexoraDbContext db, OllamaEmbeddings embeddings, ILocalChat chat, CancellationToken token, RagTiming? timing = null)
     {
+        timing?.Start("index-check");
         var indexes = from document in db.Documents
                       join index in db.DocumentIndexes on document.Id equals index.DocumentId
                       where document.LibraryId == libraryId && index.Model == embeddings.Model
@@ -105,6 +106,7 @@ internal static class LibrarySearchEndpoints
             return Results.Problem(statusCode: 409, title: "Indexe pelo menos um documento desta biblioteca.");
         }
 
+        timing?.Start("lookup");
         // Use the labeled entry for official numbers and dates, which can coexist in one chunk.
         if (Regex.IsMatch(question, @"^qual\b.*\b(?:número|data)\b.*\bportaria\b.*\breconhecimento\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
@@ -198,7 +200,9 @@ internal static class LibrarySearchEndpoints
         }
 
         var searchText = history.Length == 0 ? question : string.Join("\n", history.Append(question));
+        timing?.Start("embedding");
         var query = (await embeddings.EmbedAsync([searchText], token))[0];
+        timing?.Start("retrieval");
         var acronyms = Acronym.Matches(question).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
         var best = new PriorityQueue<Source, double>();
         await foreach (var index in indexes.AsAsyncEnumerable().WithCancellation(token))
@@ -237,7 +241,9 @@ internal static class LibrarySearchEndpoints
 
         var evidence = sources.Select((source, index) => new { id = index + 1, excerpt = source.Excerpt });
         var input = JsonSerializer.Serialize(new { question, history, evidence }, JsonOptions);
+        timing?.Start("ollama-chat");
         var answer = await chat.ReplyAsync(input, token, json: true);
+        timing?.Start("answer-validation");
 
         ModelAnswer? result;
         try

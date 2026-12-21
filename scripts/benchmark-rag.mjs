@@ -58,6 +58,50 @@ function approvedBudget(question, evidence) {
   return { answer: matches[0].amount, sources: [...new Set(matches.map(item => item.id))] };
 }
 
+function chat(question, evidence) {
+  return post('/api/chat', {
+    model: chatModel, stream: false, format: rag.schema, options: { num_predict: 256, temperature: 0 },
+    messages: [
+      { role: 'system', content: rag.instructions },
+      { role: 'user', content: JSON.stringify({ question, history: [], evidence }) },
+    ],
+  });
+}
+
+function durationMs(response, field) {
+  return Number.isFinite(response[field]) ? Math.round(response[field] / 1e6) : null;
+}
+
+async function profileLatency() {
+  const question = cases.find(test => test.document === null).question;
+  const evidence = documents.slice(0, 2).map((excerpt, index) => ({ id: index + 1, excerpt }));
+  const response = await fetch(new URL('/api/ps', base), { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error(`GET /api/ps HTTP ${response.status}`);
+  const { models } = await response.json();
+  console.log(JSON.stringify({ question, loadedBeforeTest: models.map(model => model.name) }));
+
+  for (let run = 1; run <= 3; run++) {
+    console.error(`Medindo tentativa ${run}/3...`);
+    const start = performance.now();
+    const embedding = await post('/api/embed', { model: embeddingModel, input: [question], truncate: false });
+    const embedded = performance.now();
+    const reply = await chat(question, evidence);
+    const done = performance.now();
+    console.log(JSON.stringify({
+      run,
+      embeddingMs: Math.round(embedded - start),
+      embeddingLoadMs: durationMs(embedding, 'load_duration'),
+      chatMs: Math.round(done - embedded),
+      chatLoadMs: durationMs(reply, 'load_duration'),
+      promptMs: durationMs(reply, 'prompt_eval_duration'),
+      generationMs: durationMs(reply, 'eval_duration'),
+      generatedTokens: reply.eval_count ?? null,
+      answer: reply.message?.content ?? null,
+      totalMs: Math.round(done - start),
+    }));
+  }
+}
+
 async function run() {
   console.error(`Conectando ao Ollama em ${new URL(base).origin}...`);
   let tags;
@@ -73,6 +117,8 @@ async function run() {
     const tag = model.includes(':') ? model : `${model}:latest`;
     if (!installed.has(tag)) throw new Error(`Modelo ausente. Execute: ollama pull ${model}`);
   }
+
+  if (process.argv.includes('--latency')) return profileLatency();
 
   const setup = performance.now();
   const vectors = [];
@@ -104,13 +150,7 @@ async function run() {
       if (budget) {
         ({ answer, sources } = budget);
       } else if (evidence.length) {
-        const reply = await post('/api/chat', {
-          model: chatModel, stream: false, format: rag.schema, options: { num_predict: 256, temperature: 0 },
-          messages: [
-            { role: 'system', content: rag.instructions },
-            { role: 'user', content: JSON.stringify({ question: test.question, history: [], evidence }) },
-          ],
-        });
+        const reply = await chat(test.question, evidence);
         chatLoadMs = Math.round(reply.load_duration / 1e6);
         try {
           const parsed = JSON.parse(reply.message.content);

@@ -24,6 +24,9 @@ async function request(path, body, timeout = 240_000) {
     const separator = pair.indexOf('=');
     if (separator > 0) cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
   }
+  if (!response.ok && response.headers.has('server-timing')) {
+    console.error(`Tempos da API: ${response.headers.get('server-timing')}`);
+  }
   if (!response.ok) throw new Error(`${path}: HTTP ${response.status} ${(await response.text()).slice(0, 240)}`);
   return response;
 }
@@ -71,7 +74,10 @@ async function run() {
       const conversation = await (await request(`${path}/conversations`, { title: test.name })).json();
       const messages = `${path}/conversations/${conversation.id}/messages`;
       const start = performance.now();
-      const posted = await (await request(messages, { text: test.question })).json();
+      const response = await request(messages, { text: test.question });
+      const posted = await response.json();
+      const serverTiming = response.headers.get('server-timing');
+      if (serverTiming) console.error(`Tempos da API: ${serverTiming}`);
       const totalMs = Math.round(performance.now() - start);
       const history = await (await request(messages)).json();
       const saved = history.find(message => message.id === posted.id);

@@ -87,13 +87,16 @@ internal static class ConversationEndpoints
 
     private static async Task<IResult> AskAsync(Guid libraryId, Guid conversationId, AskMessage request,
         ClaimsPrincipal user, NexoraDbContext db, OllamaEmbeddings embeddings, ILocalChat chat,
-        IConfiguration configuration, CancellationToken token)
+        IConfiguration configuration, HttpContext context, IWebHostEnvironment environment, CancellationToken token)
     {
+        using var timing = environment.IsDevelopment() ? new RagTiming(context.Response) : null;
+        timing?.Start("authorization");
         if (!await OwnsConversationAsync(libraryId, conversationId, user, db, token)) return Results.NotFound();
         var question = request.Text?.Trim();
         if (string.IsNullOrWhiteSpace(question) || question.Length > 1000)
             return Results.Problem(statusCode: 400, title: "Informe uma pergunta de ate 1.000 caracteres.");
 
+        timing?.Start("history");
         // Only recent successful questions are context; prior generated answers are never evidence.
         var history = await db.Messages.AsNoTracking()
             .Where(m => m.ConversationId == conversationId && m.Answer != null && m.SourcesJson != "[]")
@@ -105,7 +108,7 @@ internal static class ConversationEndpoints
         IResult result;
         try
         {
-            result = await LibrarySearchEndpoints.AnswerAsync(libraryId, question, history, db, embeddings, chat, token);
+            result = await LibrarySearchEndpoints.AnswerAsync(libraryId, question, history, db, embeddings, chat, token, timing);
         }
         catch (Exception) when (!token.IsCancellationRequested)
         {
@@ -122,6 +125,7 @@ internal static class ConversationEndpoints
         message.Answer = answer.Answer;
         message.SourcesJson = JsonSerializer.Serialize(answer.Sources, JsonOptions);
         var execution = await PersistAsync(answer.Sources.Length == 0 ? "insufficient_evidence" : "completed");
+        timing?.Start("response");
         return Results.Ok(ToResponse(message, execution));
 
         async Task<AgentExecution> PersistAsync(string status)
@@ -134,6 +138,7 @@ internal static class ConversationEndpoints
             };
             db.Messages.Add(message);
             db.AgentExecutions.Add(execution);
+            timing?.Start("save");
             await db.SaveChangesAsync(token);
             return execution;
         }

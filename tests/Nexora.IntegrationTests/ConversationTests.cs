@@ -61,6 +61,11 @@ public sealed partial class AccountLibraryTests
         };
         using var second = await Post(client, conversationPath, new { text = "And renewed?" }, csrf, token);
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        var timing = string.Join(", ", second.Headers.GetValues("Server-Timing"));
+        foreach (var stage in new[] { "authorization", "history", "index-check", "embedding", "retrieval", "ollama-chat", "save", "api" })
+        {
+            Assert.Matches($@"\b{stage};dur=\d+\.\d{{2}}\b", timing);
+        }
         var answer = await second.Content.ReadFromJsonAsync<JsonElement>(token);
         Assert.Equal("2023", answer.GetProperty("answer").GetString());
         Assert.Equal("completed", answer.GetProperty("execution").GetProperty("status").GetString());
