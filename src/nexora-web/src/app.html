@@ -47,16 +47,18 @@
       </aside>
       <main class="main-panel">
         <header class="topbar">
-          <div><span class="eyebrow">ESPAÇO DE TRABALHO</span><h1>{{ selectedLibrary()?.name ?? 'Visão geral' }}</h1></div>
-          <button class="health" [disabled]="checking()" (click)="checkReadiness()"><span class="status-dot" [class.online]="status() === 'API e banco disponíveis.'"></span>{{ status() }}</button>
+          <div><span class="eyebrow">{{ selectedLibrary() ? "Biblioteca" : "Espaço de trabalho" }}</span><h1>{{ selectedLibrary()?.name ?? 'Visão geral' }}</h1></div>
+          <div class="topbar-actions">
+            @if (selectedLibrary()) { <a class="documents-link" href="#documents-panel">Documentos</a> }
+            <button class="health" [disabled]="checking()" (click)="checkReadiness()"><span class="status-dot" [class.online]="status() === 'API e banco disponíveis.'"></span>{{ status() }}</button>
+          </div>
         </header>
         @if (message()) { <p class="notice" role="status">{{ message() }}</p> }
         @if (selectedLibrary()) {
           <div class="content-grid">
             <section class="chat-panel" aria-label="Conversa">
               <header class="panel-heading">
-                <div><span class="eyebrow">CONSULTOR IA</span><h2>{{ activeConversation()?.title ?? 'Inicie uma conversa' }}</h2></div>
-                <span class="tag">RAG local</span>
+                <div><h2>{{ activeConversation()?.title ?? 'Inicie uma conversa' }}</h2></div>
               </header>
               <div class="transcript" aria-live="polite" aria-busy="{{ asking() }}">
                 @if (!activeConversation()) {
@@ -70,14 +72,14 @@
                     <div class="assistant-message"><span class="answer-label"><span class="mini-mark">N</span> Nexora</span>
                       @if (result.answer !== null) {
                         <p class="library-answer">{{ result.answer }}</p>
-                        <div class="answer-actions">
+                        <div class="answer-actions" aria-label="Avaliar resposta">
                           <small>{{ result.execution.durationMilliseconds }} ms</small>
                           <button class="quiet" [disabled]="busy()" [attr.aria-pressed]="result.helpful === true" (click)="feedback(result, true)">Útil</button>
                           <button class="quiet" [disabled]="busy()" [attr.aria-pressed]="result.helpful === false" (click)="feedback(result, false)">Não útil</button>
                         </div>
                       } @else { <p class="muted">Não foi possível responder a esta pergunta.</p> }
                       @if (result.sources.length) {
-                        <details class="sources"><summary>{{ result.sources.length }} fonte(s) consultada(s)</summary>
+                        <details class="sources"><summary>{{ result.sources.length }} {{ result.sources.length === 1 ? "fonte consultada" : "fontes consultadas" }}</summary>
                           @for (source of result.sources; track source.documentId + ':' + source.chunk) {
                             <div class="source"><strong>{{ source.fileName }} @if (source.page) { · Página {{ source.page }} } · Trecho {{ source.chunk }}</strong><blockquote>{{ source.excerpt }}</blockquote></div>
                           }
@@ -92,12 +94,12 @@
                 <form class="composer" (submit)="ask($event, question.value)">
                   <label for="question">Sua pergunta</label>
                   <textarea #question id="question" rows="3" maxlength="1000" required placeholder="Pergunte sobre os seus documentos..." [disabled]="busy() || !hasIndexedDocuments()"></textarea>
-                  <div class="composer-footer"><small>{{ hasIndexedDocuments() ? 'Respostas baseadas no seu acervo' : 'Indexe pelo menos um documento para perguntar.' }}</small><button [disabled]="busy() || !hasIndexedDocuments()">Perguntar ↗</button></div>
+                  <div class="composer-footer">@if (!hasIndexedDocuments()) { <small>Indexe pelo menos um documento para perguntar.</small> }<button [disabled]="busy() || !hasIndexedDocuments()">Perguntar ↗</button></div>
                 </form>
               }
             </section>
-            <aside class="documents-panel" aria-label="Documentos">
-              <header class="panel-heading"><div><span class="eyebrow">ACERVO</span><h2>Documentos</h2></div><span class="tag">{{ documents().length }}</span></header>
+            <aside id="documents-panel" class="documents-panel" aria-label="Documentos">
+              <header class="panel-heading"><div><h2>Documentos</h2></div><span class="tag">{{ documents().length }}</span></header>
               <form class="upload" (submit)="uploadDocument($event, fileInput)">
                 <label for="document-file">Adicionar arquivo</label>
                 <input #fileInput id="document-file" type="file" accept=".txt,.pdf,text/plain,application/pdf" required [disabled]="busy()">
@@ -122,7 +124,7 @@
             </aside>
           </div>
         } @else {
-          <section class="welcome empty-state"><div class="emblem">N</div><span class="eyebrow">SEU ESPAÇO DE CONHECIMENTO</span><h2>Olá, boas-vindas ao Nexora.</h2><p>Selecione ou crie uma biblioteca para organizar seus documentos e iniciar uma conversa com o consultor de IA.</p></section>
+          <section class="welcome empty-state"><div class="emblem">N</div><h2>Olá, boas-vindas ao Nexora.</h2><p>Selecione ou crie uma biblioteca para organizar seus documentos e iniciar uma conversa com o consultor de IA.</p></section>
         }
       </main>
     </div>
