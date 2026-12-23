@@ -36,6 +36,10 @@ public sealed partial class AccountLibraryTests
         using var missingCsrf = await client.PostAsJsonAsync(path + "/conversations", new { title = "Denied" }, token);
         Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
         var conversationPath = path + $"/conversations/{conversation.GetProperty("id").GetGuid()}/messages";
+        const string messagesSuffix = "/messages";
+        var detailPath = conversationPath[..^messagesSuffix.Length];
+        var detail = await client.GetFromJsonAsync<JsonElement>(detailPath, token);
+        Assert.Equal("Course", detail.GetProperty("title").GetString());
         using var first = await Post(client, conversationPath, new { text = "When was the course approved?" }, csrf, token);
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         var firstMessage = await first.Content.ReadFromJsonAsync<JsonElement>(token);
@@ -90,6 +94,8 @@ public sealed partial class AccountLibraryTests
         var bobCsrf = await GetCsrf(bob, token);
         using var deniedList = await bob.GetAsync(path + "/conversations", token);
         Assert.Equal(HttpStatusCode.NotFound, deniedList.StatusCode);
+        using var deniedDetail = await bob.GetAsync(detailPath, token);
+        Assert.Equal(HttpStatusCode.NotFound, deniedDetail.StatusCode);
         using var deniedHistory = await bob.GetAsync(conversationPath, token);
         using var deniedWrite = await Post(bob, conversationPath, new { text = "secret" }, bobCsrf, token);
         using var deniedFeedback = await Post(bob, conversationPath + $"/{messageId}/feedback", new { helpful = false }, bobCsrf, token);

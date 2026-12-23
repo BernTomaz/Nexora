@@ -33,8 +33,10 @@ interface LibraryAnswer {
   selector: 'nexora-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
+  host: { '(window:popstate)': 'onHistoryNavigation()' },
 })
 class App {
+  private pendingHistoryNavigation = false;
   protected readonly status = signal('Verificando a conexão…');
   protected readonly checking = signal(false);
   protected readonly session = signal<Session | null>(null);
@@ -88,6 +90,7 @@ class App {
   protected async logout(): Promise<void> {
     await this.perform(async () => {
       await this.request('/api/auth/logout', {});
+      this.updateUrl('/', true);
       await this.refreshSession();
     });
   }
@@ -105,17 +108,8 @@ class App {
 
   protected async openLibrary(library: Library): Promise<void> {
     await this.perform(async () => {
-      const path = `/api/libraries/${library.id}`;
-      const [documents, conversations] = await Promise.all([
-        this.request(`${path}/documents`).then(response => response.json()),
-        this.request(`${path}/conversations`).then(response => response.json()),
-      ]);
-
-      this.documents.set(documents);
-      this.conversations.set(conversations);
-      this.preview.set(null);
-      this.selectedLibrary.set(library);
-      this.clearActiveConversation();
+      await this.loadLibrary(library);
+      this.updateUrl(`/bibliotecas/${library.id}`);
     });
   }
 
@@ -164,6 +158,7 @@ class App {
       this.conversations.update(items => [created, ...items]);
       this.activeConversation.set(created);
       this.messages.set([]);
+      this.updateUrl(`/bibliotecas/${library.id}/conversas/${created.id}`);
       form.reset();
     });
   }
@@ -174,6 +169,7 @@ class App {
     await this.perform(async () => {
       this.messages.set(await (await this.request(`/api/libraries/${library.id}/conversations/${conversation.id}/messages`)).json());
       this.activeConversation.set(conversation);
+      this.updateUrl(`/bibliotecas/${library.id}/conversas/${conversation.id}`);
     });
   }
 
@@ -227,6 +223,7 @@ class App {
       await this.request(`/api/libraries/${library.id}`, undefined, 'DELETE');
       this.libraries.update(items => items.filter(item => item.id !== library.id));
       if (this.selectedLibrary()?.id === library.id) {
+        this.updateUrl('/', true);
         this.clearLibrary();
       }
     });
@@ -269,6 +266,7 @@ class App {
       await this.request(`/api/libraries/${library.id}/conversations/${conversation.id}`, undefined, 'DELETE');
       this.conversations.update(items => items.filter(item => item.id !== conversation.id));
       if (this.activeConversation()?.id === conversation.id) {
+        this.updateUrl(`/bibliotecas/${library.id}`, true);
         this.clearActiveConversation();
       }
     });
@@ -296,6 +294,79 @@ class App {
     if (session.email) {
       const libraries = await this.request('/api/libraries');
       this.libraries.set(await libraries.json());
+      await this.restoreSelection();
+    }
+  }
+
+  protected onHistoryNavigation(): void {
+    if (!this.session()?.email) return;
+    if (this.busy()) {
+      this.pendingHistoryNavigation = true;
+      return;
+    }
+    void this.perform(() => this.restoreSelection());
+  }
+
+  private updateUrl(path: string, replace = false): void {
+    if (this.pendingHistoryNavigation || window.location.pathname === path) return;
+    if (replace) window.history.replaceState(null, '', path);
+    else window.history.pushState(null, '', path);
+  }
+
+  private async loadLibrary(library: Library): Promise<void> {
+    const path = `/api/libraries/${library.id}`;
+    const [documents, conversations] = await Promise.all([
+      this.request(`${path}/documents`).then(response => response.json()),
+      this.request(`${path}/conversations`).then(response => response.json()),
+    ]);
+
+    this.documents.set(documents);
+    this.conversations.set(conversations);
+    this.preview.set(null);
+    this.selectedLibrary.set(library);
+    this.clearActiveConversation();
+  }
+
+  private async restoreSelection(): Promise<void> {
+    const pathname = window.location.pathname;
+    this.clearLibrary();
+    if (pathname === '/') return;
+
+    const route = pathname.match(/^\/bibliotecas\/([\da-f-]{36})(?:\/conversas\/([\da-f-]{36}))?\/?$/i);
+    const library = this.libraries().find(item => item.id === route?.[1].toLowerCase());
+    if (!library) {
+      this.updateUrl('/', true);
+      this.message.set('Biblioteca indisponível ou sem acesso.');
+      return;
+    }
+
+    try {
+      await this.loadLibrary(library);
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.status !== 404) throw error;
+      this.libraries.update(items => items.filter(item => item.id !== library.id));
+      if (window.location.pathname === pathname) this.updateUrl('/', true);
+      this.message.set('Biblioteca indisponível ou sem acesso.');
+      return;
+    }
+
+    const conversationId = route?.[2]?.toLowerCase();
+    if (!conversationId) return;
+    const path = `/api/libraries/${library.id}/conversations/${conversationId}`;
+    try {
+      let conversation = this.conversations().find(item => item.id === conversationId);
+      if (!conversation) conversation = await (await this.request(path)).json() as Conversation;
+      const messages: LibraryAnswer[] = await (await this.request(`${path}/messages`)).json();
+      if (!this.conversations().some(item => item.id === conversationId)) {
+        this.conversations.update(items => [...items, conversation]);
+      }
+      this.messages.set(messages);
+      this.activeConversation.set(conversation);
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.status !== 404) throw error;
+      this.conversations.update(items => items.filter(item => item.id !== conversationId));
+      if (window.location.pathname === pathname) this.updateUrl(`/bibliotecas/${library.id}`, true);
+      this.message.set('Conversa indisponível ou sem acesso.');
     }
   }
 
@@ -316,6 +387,10 @@ class App {
       }
     } finally {
       this.busy.set(false);
+      if (this.pendingHistoryNavigation) {
+        this.pendingHistoryNavigation = false;
+        this.onHistoryNavigation();
+      }
     }
   }
 

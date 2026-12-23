@@ -18,6 +18,7 @@ internal static class ConversationEndpoints
     {
         var conversations = libraries.MapGroup("/{libraryId:guid}/conversations");
         conversations.MapGet("/", ListAsync);
+        conversations.MapGet("/{conversationId:guid}", FindAsync);
         conversations.MapGet("/{conversationId:guid}/messages", HistoryAsync);
         var writes = conversations.MapGroup("")
             .WithMetadata(new RequestSizeLimitAttribute(8 * 1024))
@@ -35,6 +36,14 @@ internal static class ConversationEndpoints
         if (!await LibraryEndpoints.OwnsLibraryAsync(libraryId, user, db, token)) return Results.NotFound();
         return Results.Ok(await db.Conversations.AsNoTracking().Where(c => c.LibraryId == libraryId)
             .OrderByDescending(c => c.CreatedAt).ThenBy(c => c.Id).Take(100).ToListAsync(token));
+    }
+
+    private static async Task<IResult> FindAsync(Guid libraryId, Guid conversationId, ClaimsPrincipal user,
+        NexoraDbContext db, CancellationToken token)
+    {
+        var conversation = await OwnedConversation(libraryId, conversationId, user, db).AsNoTracking()
+            .SingleOrDefaultAsync(token);
+        return conversation is null ? Results.NotFound() : Results.Ok(conversation);
     }
 
     private static async Task<IResult> CreateAsync(Guid libraryId, CreateConversation request, ClaimsPrincipal user,
